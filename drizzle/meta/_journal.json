@@ -64,6 +64,20 @@
       "when": 1789936835281,
       "tag": "0008_silent_bastion",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795887853833,
+      "tag": "0009_moaning_pride",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795888578373,
+      "tag": "0010_heavy_solo",
+      "breakpoints": true
     }
   ]
 }

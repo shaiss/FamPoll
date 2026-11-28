@@ -332,6 +332,64 @@ export const feedbackRelations = relations(feedback, ({ one }) => ({
   reviewedBy: one(users, { fields: [feedback.reviewedByUserId], references: [users.id] }),
 }));
 
+/**
+ * Idempotency for Meta Page webhooks. Stores only page-scoped ids and an event
+ * key — never message text or other PII. `event_key` is the message mid, or a
+ * hash of page_id+psid+timestamp+kind for postbacks / optins / referrals.
+ * `outbound_at` is set in the same transaction as the claim when we commit to
+ * a user-initiated RESPONSE reply (idempotent; Send failures after commit are
+ * not retried inline).
+ */
+export const metaWebhookEvents = pgTable(
+  "meta_webhook_events",
+  {
+    id: text("id").primaryKey(),
+    eventKey: text("event_key").notNull(),
+    pageId: text("page_id").notNull(),
+    /** Page-scoped user id (PSID). Not a phone number or email. */
+    psid: text("psid").notNull(),
+    /** message | postback | optin | referral | other */
+    kind: text("kind").notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Set when this event committed to an outbound RESPONSE (before the Send call). */
+    outboundAt: timestamp("outbound_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("meta_webhook_events_event_key_unique").on(t.eventKey),
+    index("meta_webhook_events_received_at_idx").on(t.receivedAt),
+    index("meta_webhook_events_outbound_psid_idx").on(t.pageId, t.psid, t.outboundAt),
+  ],
+);
+
+/**
+ * Opt-in link from a Messenger PSID to a named seat (`members` row). Created
+ * when a signed short-lived `ref` on an m.me link is verified by the webhook.
+ */
+export const messengerLinks = pgTable(
+  "messenger_links",
+  {
+    id: text("id").primaryKey(),
+    memberId: text("member_id")
+      .notNull()
+      .references(() => members.id, { onDelete: "cascade" }),
+    psid: text("psid").notNull(),
+    pageId: text("page_id").notNull(),
+    /** One-time nonce from the opt-in ref token — rejects replay. */
+    refNonce: text("ref_nonce").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("messenger_links_psid_page_unique").on(t.psid, t.pageId),
+    // Also covers lookups by member_id alone (leftmost prefix).
+    uniqueIndex("messenger_links_member_page_unique").on(t.memberId, t.pageId),
+    uniqueIndex("messenger_links_ref_nonce_unique").on(t.refNonce),
+  ],
+);
+
+export const messengerLinksRelations = relations(messengerLinks, ({ one }) => ({
+  member: one(members, { fields: [messengerLinks.memberId], references: [members.id] }),
+}));
+
 export type User = typeof users.$inferSelect;
 export type Family = typeof families.$inferSelect;
 export type Member = typeof members.$inferSelect;
@@ -342,3 +400,5 @@ export type Option = typeof options.$inferSelect;
 export type Vote = typeof votes.$inferSelect;
 export type Activity = typeof activity.$inferSelect;
 export type Feedback = typeof feedback.$inferSelect;
+export type MetaWebhookEvent = typeof metaWebhookEvents.$inferSelect;
+export type MessengerLink = typeof messengerLinks.$inferSelect;
