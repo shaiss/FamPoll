@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMessengerRefToken } from "./ref-token";
-import { processMessagingEvents } from "./persist";
-import { META_GRAPH_VERSION } from "./send";
+import { pageIdsEqual, processMessagingEvents } from "./persist";
+import { META_GRAPH_VERSION, MESSAGING_WINDOW_MS } from "./send";
 import { createMemoryWebhookStore } from "./store";
 import type { NormalizedMessagingEvent } from "./events";
 
@@ -15,7 +15,7 @@ function msg(partial: Partial<NormalizedMessagingEvent> & Pick<NormalizedMessagi
     pageId: PAGE,
     kind: "message",
     ref: null,
-    timestamp: 1000,
+    timestamp: NOW - 1_000,
     ...partial,
   };
 }
@@ -259,5 +259,177 @@ describe("processMessagingEvents (memory store)", () => {
     });
     assert.equal(retried.claimed, 1);
     assert.equal(store.events.has("mid:rollback"), true);
+  });
+
+  it("sends when inbound timestamp is just inside the 24h window", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const result = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-in", psid: "U1", timestamp: NOW - (MESSAGING_WINDOW_MS - 1) })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(result.replied, 1);
+    assert.equal(result.skipped, 0);
+    assert.equal(calls.length, 1);
+  });
+
+  it("skips send at exactly 24h and just over, without Graph call", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const exact = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-eq", psid: "U1", timestamp: NOW - MESSAGING_WINDOW_MS })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(exact.claimed, 0);
+    assert.equal(exact.replied, 0);
+    assert.equal(exact.skipped, 1);
+    assert.equal(calls.length, 0);
+    assert.equal(store.events.get("mid:win-eq")?.outboundAt, null);
+
+    const over = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-over", psid: "U2", timestamp: NOW - (MESSAGING_WINDOW_MS + 1) })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(over.claimed, 0);
+    assert.equal(over.replied, 0);
+    assert.equal(over.skipped, 1);
+    assert.equal(calls.length, 0);
+  });
+
+  it("fails closed and skips send when inbound timestamp is missing/invalid", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const result = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-bad", psid: "U1", timestamp: 0 })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(result.claimed, 0);
+    assert.equal(result.replied, 0);
+    assert.equal(result.skipped, 1);
+    assert.equal(calls.length, 0);
+  });
+
+  it("pageIdsEqual is length-checked and equal for matching ids", () => {
+    assert.equal(pageIdsEqual("PAGE1", "PAGE1"), true);
+    assert.equal(pageIdsEqual("PAGE1", "PAGE2"), false);
+    assert.equal(pageIdsEqual("PAGE1", "PAGE10"), false);
+  });
+
+  it("does not reserve outbound when the window expires between claim and the post-claim check", async () => {
+    const store = createMemoryWebhookStore();
+    const inboundAt = NOW - (MESSAGING_WINDOW_MS - 1); // inside window at batch start
+    let clockMs = NOW;
+    const originalClaim = store.claimEvent.bind(store);
+    store.claimEvent = async (event) => {
+      const ok = await originalClaim(event);
+      // Advance past the 24h window after claim, before the early window check.
+      clockMs = inboundAt + MESSAGING_WINDOW_MS;
+      return ok;
+    };
+
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+
+    const expired = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-race", psid: "U-RACE", timestamp: inboundAt })],
+      {
+        refSecret: SECRET,
+        pageIdEnv: PAGE,
+        store,
+        pageToken: "PAGE_TOKEN",
+        fetchImpl,
+        get now() {
+          return clockMs;
+        },
+      },
+    );
+    assert.equal(expired.claimed, 0);
+    assert.equal(expired.replied, 0);
+    assert.equal(expired.skipped, 1);
+    assert.equal(calls.length, 0);
+    assert.equal(store.events.get("mid:win-race")?.outboundAt, null);
+
+    // Same PSID, fresh inbound still inside the (advanced) window — must not be
+    // wrongly suppressed by a stale throttle reservation from the expired event.
+    clockMs = inboundAt + MESSAGING_WINDOW_MS + 1_000;
+    const followUpInbound = clockMs - 1_000;
+    const followUp = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-race-2", psid: "U-RACE", timestamp: followUpInbound })],
+      {
+        refSecret: SECRET,
+        pageIdEnv: PAGE,
+        store,
+        pageToken: "PAGE_TOKEN",
+        fetchImpl,
+        get now() {
+          return clockMs;
+        },
+      },
+    );
+    assert.equal(followUp.claimed, 1);
+    assert.equal(followUp.replied, 1);
+    assert.equal(followUp.skipped, 0);
+    assert.equal(calls.length, 1);
+    assert.ok(store.events.get("mid:win-race-2")?.outboundAt);
+  });
+
+  it("skips Graph send when the window expires between markOutbound and the pre-send recheck", async () => {
+    const store = createMemoryWebhookStore();
+    const inboundAt = NOW - (MESSAGING_WINDOW_MS - 1);
+    let clockMs = NOW;
+    let marks = 0;
+    const originalMark = store.markOutbound.bind(store);
+    store.markOutbound = async (eventKey, at) => {
+      await originalMark(eventKey, at);
+      marks += 1;
+      // After both events are reserved, expire the window before Graph send.
+      if (marks === 2) {
+        clockMs = inboundAt + MESSAGING_WINDOW_MS;
+      }
+    };
+
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+
+    const result = await processMessagingEvents(
+      [
+        msg({ eventKey: "mid:presend-a", psid: "U-A", timestamp: inboundAt }),
+        msg({ eventKey: "mid:presend-b", psid: "U-B", timestamp: inboundAt }),
+      ],
+      {
+        refSecret: SECRET,
+        pageIdEnv: PAGE,
+        store,
+        pageToken: "PAGE_TOKEN",
+        fetchImpl,
+        get now() {
+          return clockMs;
+        },
+      },
+    );
+
+    assert.equal(marks, 2);
+    assert.equal(calls.length, 0);
+    assert.equal(result.replied, 0);
+    assert.equal(result.claimed, 0);
+    assert.equal(result.skipped, 2);
   });
 });

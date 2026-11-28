@@ -1,7 +1,10 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { ID_ALPHABET, ID_LENGTH } from "@/lib/ids";
 
 /** Default opt-in ref lifetime: 30 minutes. */
 export const DEFAULT_REF_TTL_MS = 30 * 60 * 1000;
+
+const SAFE_MEMBER_ID = new RegExp(`^[${ID_ALPHABET}]{1,${ID_LENGTH}}$`);
 
 const TOKEN_PREFIX = "v1";
 
@@ -30,9 +33,12 @@ function timingSafeStringEqual(a: string, b: string): boolean {
   return timingSafeEqual(ba, bb);
 }
 
-/** Matches `newId()` alphabet (lowercase alphanumeric). No `-`/`_` — ref tokens split on `-`. */
+/**
+ * Matches `newId()` alphabet (excludes ambiguous `l`/`o`) with length 1..14.
+ * No `-`/`_` — ref tokens split on `-`.
+ */
 export function isSafeMemberId(id: string): boolean {
-  return /^[0-9a-z]+$/.test(id);
+  return SAFE_MEMBER_ID.test(id);
 }
 
 /**
