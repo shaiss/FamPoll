@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { env, hasDatabase, hasMailer } from "@/lib/env";
+import { hasDatabase, hasMailer } from "@/lib/env";
 import { pruneMetaWebhookEvents } from "@/lib/meta/persist";
 import { logMeta } from "@/lib/meta/log";
 import { runReminderSweep } from "@/lib/reminders";
@@ -15,27 +15,42 @@ function secretMatches(provided: string, expected: string): boolean {
 }
 
 /**
- * The reminder sweep, run by an external pinger (a GitHub Actions cron or
- * cron-job.org) hitting this URL every N minutes with the shared secret.
- * Inert without config: no CRON_SECRET (or no database) → it does nothing and
- * still returns 200, so a secret-less deployment stays green. The secret is
- * passed only as `Authorization: Bearer <secret>` — never in the URL, which
- * would leak it into request/proxy logs.
+ * True when the tick request must be rejected with 401.
+ * Fail closed: missing/wrong Bearer, or CRON_SECRET unset.
+ * Compares the Bearer token timing-safely; never logs the secret or headers.
+ */
+export function isTickUnauthorized(
+  authorizationHeader: string | null,
+  cronSecret: string,
+): boolean {
+  if (!cronSecret) return true;
+  const match = /^Bearer\s+(\S+)$/i.exec(authorizationHeader ?? "");
+  if (!match) return true;
+  return !secretMatches(match[1]!, cronSecret);
+}
+
+/**
+ * Daily Vercel cron (and optional external pingers) hit this URL with
+ * `Authorization: Bearer <CRON_SECRET>`. Auth fails closed (401) when the
+ * header is missing/wrong or CRON_SECRET is unset. The secret is never put in
+ * the URL (it would leak into request/proxy logs).
  *
- * Also prunes `meta_webhook_events` older than 30 days (retention).
+ * Prunes `meta_webhook_events` older than 30 days, then runs the organizer
+ * reminder sweep when the mailer is configured.
  */
 export async function GET(req: Request) {
-  if (!env.cronSecret || !hasDatabase) {
-    return NextResponse.json({ ok: true, skipped: "not configured" });
-  }
-  const provided = req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!secretMatches(provided, env.cronSecret)) {
+  if (isTickUnauthorized(req.headers.get("authorization"), process.env.CRON_SECRET ?? "")) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
+  }
+
+  if (!hasDatabase) {
+    return NextResponse.json({ ok: true, skipped: "not configured" });
   }
 
   let pruned = 0;
   try {
     pruned = await pruneMetaWebhookEvents(30);
+    console.log(`[tick] pruned meta_webhook_events count=${pruned}`);
   } catch (err) {
     logMeta("webhook event prune failed", err);
   }
