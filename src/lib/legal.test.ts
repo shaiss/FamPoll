@@ -4,7 +4,7 @@ import { LEGAL_CONTACT_EMAIL, LEGAL_LAST_UPDATED } from "./legal";
 
 describe("legal constants", () => {
   it("exposes the public contact mailbox", () => {
-    assert.equal(LEGAL_CONTACT_EMAIL, "shaiss@gmail.com");
+    assert.equal(LEGAL_CONTACT_EMAIL, "privacy@quorum.family");
   });
 
   it("pins the policy last-updated date for this release", () => {
