@@ -30,8 +30,7 @@ export default function PrivacyPage() {
         <a className="font-semibold underline underline-offset-2" href="https://quorum.family">
           quorum.family
         </a>
-        ) stores and how that data is used. It is written to match the product as built — not a
-        marketing claim.
+        ) stores and how that data is used.
       </p>
 
       <h2 className={h2}>Who we are</h2>
@@ -118,21 +117,20 @@ export default function PrivacyPage() {
         between your Messenger identity and a family seat so we can reply with your ballot link. In
         that case we receive and may store your Page-scoped ID (PSID), the Page ID, message IDs (or
         equivalent event keys), timestamps, and the seat the opt-in is linked to. We do not receive or
-        store phone numbers from that flow, and we do not keep message text — only delivery identifiers
-        needed for idempotency and linking. Opt-in links (<code className="text-[13px]">messenger_links</code>
-        ) stay until the linked seat is removed. Webhook idempotency rows are kept for duplicate
-        detection; the current Messenger scaffold does not define an automatic timed delete for those
-        rows. This applies when the Messenger integration is turned on; until then those tables and
-        webhooks are inactive.
+        store phone numbers from that flow, and we do not keep message text — only the delivery
+        identifiers needed to avoid duplicates and to link a seat. Opt-in links stay until the linked
+        seat is removed. Delivery identifiers used to avoid duplicate processing are kept; those rows
+        are not deleted on a timer today; email us to remove them. This applies when the Messenger
+        integration is turned on; until then that Messenger data is not collected.
       </p>
 
       <h2 className={h2}>Why we use data</h2>
       <p className={p}>
         We use this data to run family voting: authenticate people, show who is in a group, record
         ballots and results, email organizers about open rounds when they ask for reminders, optionally
-        share recent decision titles and share URLs with a family dashboard (famdash) when that
-        integration is configured, process optional payments through Stripe, and — when Messenger is
-        enabled — deliver a ballot link in chat. We do not sell personal data.
+        share recent decision titles and share URLs with a family dashboard when that integration is
+        configured, process optional payments through Stripe, and — when Messenger is enabled —
+        deliver a ballot link in chat. We do not sell personal data.
       </p>
 
       <h2 className={h2}>Processors</h2>
@@ -165,9 +163,8 @@ export default function PrivacyPage() {
         </li>
       </ul>
       <p className={p}>
-        When <code className="text-[13px]">FAMPOLL_API_KEY</code> is set, the authenticated{" "}
-        <code className="text-[13px]">/api/feed/recent</code> endpoint can share recent decision titles
-        and event share URLs with the family dashboard (famdash).
+        When the family dashboard integration is configured, recent decision titles and event share
+        links are shared with it.
       </p>
 
       <h2 className={h2}>Retention and security</h2>
@@ -189,7 +186,7 @@ export default function PrivacyPage() {
           organizer can remove your seat (including a personal-link or guest seat). That deletes the
           seat and removes that seat&apos;s ballots in rounds that are still open. Ballots already in
           closed rounds stay on file without naming the seat, so past results do not shift. Leaving or
-          removing a seat does not by itself delete your signed-in account row.
+          removing a seat does not by itself delete your signed-in account.
         </li>
         <li>
           <strong className="font-semibold text-ink">By email (manual).</strong> Email{" "}
