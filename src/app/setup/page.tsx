@@ -36,7 +36,7 @@ const STEPS: { key: keyof ReturnType<typeof setupStatus>; label: string; how: st
   {
     key: "reminderCron",
     label: "CRON_SECRET",
-    how: "Optional. A shared secret an external scheduler (a GitHub Actions cron or cron-job.org) passes to /api/tick every few minutes to send due reminders.",
+    how: "Required for scheduled cleanup. A daily Vercel cron (08:00 UTC) calls /api/tick with Authorization: Bearer … to prune Messenger delivery records and send due organizer reminders. An external pinger is optional.",
   },
   {
     key: "fampollApiKey",
