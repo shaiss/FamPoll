@@ -152,10 +152,15 @@ export async function processMessagingEvents(
         skipped += 1;
         continue;
       }
-      claimed += 1;
+      // Exclusive buckets: each event is either claimed or skipped, never both.
+      if (outcome.windowSkipped) {
+        skipped += 1;
+      } else if (outcome.send) {
+        pending.push(outcome.send);
+      } else {
+        claimed += 1;
+      }
       if (outcome.linkResult === "linked") linked += 1;
-      if (outcome.windowSkipped) skipped += 1;
-      if (outcome.send) pending.push(outcome.send);
     } catch (err) {
       txnFailed = true;
       logMeta("event transaction failed", err);
@@ -171,6 +176,7 @@ export async function processMessagingEvents(
         skipped += 1;
         continue;
       }
+      claimed += 1;
       const result = await sendPageMessage({
         pageId: pageIdEnv,
         pageToken,

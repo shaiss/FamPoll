@@ -288,7 +288,7 @@ describe("processMessagingEvents (memory store)", () => {
       [msg({ eventKey: "mid:win-eq", psid: "U1", timestamp: NOW - MESSAGING_WINDOW_MS })],
       { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
     );
-    assert.equal(exact.claimed, 1);
+    assert.equal(exact.claimed, 0);
     assert.equal(exact.replied, 0);
     assert.equal(exact.skipped, 1);
     assert.equal(calls.length, 0);
@@ -298,6 +298,7 @@ describe("processMessagingEvents (memory store)", () => {
       [msg({ eventKey: "mid:win-over", psid: "U2", timestamp: NOW - (MESSAGING_WINDOW_MS + 1) })],
       { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
     );
+    assert.equal(over.claimed, 0);
     assert.equal(over.replied, 0);
     assert.equal(over.skipped, 1);
     assert.equal(calls.length, 0);
@@ -314,7 +315,7 @@ describe("processMessagingEvents (memory store)", () => {
       [msg({ eventKey: "mid:win-bad", psid: "U1", timestamp: 0 })],
       { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
     );
-    assert.equal(result.claimed, 1);
+    assert.equal(result.claimed, 0);
     assert.equal(result.replied, 0);
     assert.equal(result.skipped, 1);
     assert.equal(calls.length, 0);
@@ -357,7 +358,7 @@ describe("processMessagingEvents (memory store)", () => {
         },
       },
     );
-    assert.equal(expired.claimed, 1);
+    assert.equal(expired.claimed, 0);
     assert.equal(expired.replied, 0);
     assert.equal(expired.skipped, 1);
     assert.equal(calls.length, 0);
@@ -382,7 +383,53 @@ describe("processMessagingEvents (memory store)", () => {
     );
     assert.equal(followUp.claimed, 1);
     assert.equal(followUp.replied, 1);
+    assert.equal(followUp.skipped, 0);
     assert.equal(calls.length, 1);
     assert.ok(store.events.get("mid:win-race-2")?.outboundAt);
+  });
+
+  it("skips Graph send when the window expires between markOutbound and the pre-send recheck", async () => {
+    const store = createMemoryWebhookStore();
+    const inboundAt = NOW - (MESSAGING_WINDOW_MS - 1);
+    let clockMs = NOW;
+    let marks = 0;
+    const originalMark = store.markOutbound.bind(store);
+    store.markOutbound = async (eventKey, at) => {
+      await originalMark(eventKey, at);
+      marks += 1;
+      // After both events are reserved, expire the window before Graph send.
+      if (marks === 2) {
+        clockMs = inboundAt + MESSAGING_WINDOW_MS;
+      }
+    };
+
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+
+    const result = await processMessagingEvents(
+      [
+        msg({ eventKey: "mid:presend-a", psid: "U-A", timestamp: inboundAt }),
+        msg({ eventKey: "mid:presend-b", psid: "U-B", timestamp: inboundAt }),
+      ],
+      {
+        refSecret: SECRET,
+        pageIdEnv: PAGE,
+        store,
+        pageToken: "PAGE_TOKEN",
+        fetchImpl,
+        get now() {
+          return clockMs;
+        },
+      },
+    );
+
+    assert.equal(marks, 2);
+    assert.equal(calls.length, 0);
+    assert.equal(result.replied, 0);
+    assert.equal(result.claimed, 0);
+    assert.equal(result.skipped, 2);
   });
 });

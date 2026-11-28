@@ -4,6 +4,7 @@ import {
   buildInboundReplyMessage,
   graphMessagesUrl,
   isWithinResponseWindow,
+  MAX_CLOCK_SKEW_MS,
   META_GRAPH_VERSION,
   MESSAGING_WINDOW_MS,
   sendPageMessage,
@@ -52,6 +53,14 @@ describe("isWithinResponseWindow", () => {
     assert.equal(isWithinResponseWindow(-1, now), false);
     assert.equal(isWithinResponseWindow(Number.NaN, now), false);
     assert.equal(isWithinResponseWindow(now - 1, Number.NaN), false);
+  });
+
+  it("allows inbound timestamps exactly at the future skew limit", () => {
+    assert.equal(isWithinResponseWindow(now + MAX_CLOCK_SKEW_MS, now), true);
+  });
+
+  it("rejects inbound timestamps just over the future skew limit", () => {
+    assert.equal(isWithinResponseWindow(now + MAX_CLOCK_SKEW_MS + 1, now), false);
   });
 });
 
