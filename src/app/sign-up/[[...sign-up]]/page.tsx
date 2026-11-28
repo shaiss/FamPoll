@@ -2,6 +2,7 @@ import { SignUp } from "@clerk/nextjs";
 import { redirect } from "next/navigation";
 import { hasClerk } from "@/lib/env";
 import { InAppBrowserNotice } from "@/components/in-app-browser-notice";
+import { LegalFooter } from "@/components/legal-footer";
 import { Wordmark } from "@/components/wordmark";
 
 export default async function SignUpPage() {
@@ -11,6 +12,7 @@ export default async function SignUpPage() {
       <Wordmark />
       <InAppBrowserNotice className="w-full" />
       <SignUp />
+      <LegalFooter className="mt-auto w-full" />
     </main>
   );
 }
