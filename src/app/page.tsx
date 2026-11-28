@@ -4,6 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button, Icon, LinkButton } from "@/components/ui";
 import { InAppBrowserNotice } from "@/components/in-app-browser-notice";
+import { LegalFooter } from "@/components/legal-footer";
 import { Wordmark } from "@/components/wordmark";
 import { getLocale } from "@/lib/locale-server";
 import { messages } from "@/lib/messages";
@@ -56,6 +57,7 @@ export default async function Landing() {
         <Link href="/setup" className="sr-only">
           {t.finishSetup}
         </Link>
+        <LegalFooter />
       </div>
     </main>
   );
