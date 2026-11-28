@@ -211,6 +211,7 @@ describe("processMessagingEvents (memory store)", () => {
     assert.equal(calls.length, 1);
     const body = calls[0] as { message: { text?: string } };
     assert.match(body.message.text ?? "", /I'm the Quorum bot/);
+    assert.match(body.message.text ?? "", /Messenger opt-in/i);
     assert.ok(!(body.message.text ?? "").includes("/p/"));
   });
 
@@ -228,5 +229,35 @@ describe("processMessagingEvents (memory store)", () => {
     });
     assert.equal(result.txnFailed, true);
     assert.equal(result.replied, 0);
+  });
+
+  it("rolls back a claim when the transaction throws after claiming", async () => {
+    const store = createMemoryWebhookStore();
+    const originalClaim = store.claimEvent.bind(store);
+    let boomOnce = true;
+    store.claimEvent = async (event) => {
+      const ok = await originalClaim(event);
+      if (boomOnce) {
+        boomOnce = false;
+        throw new Error("link failed after claim");
+      }
+      return ok;
+    };
+    const event = msg({ eventKey: "mid:rollback", psid: "U1" });
+    const failed = await processMessagingEvents([event], {
+      ...baseOpts,
+      store,
+      pageToken: "PAGE_TOKEN",
+    });
+    assert.equal(failed.txnFailed, true);
+    assert.equal(store.events.has("mid:rollback"), false);
+
+    const retried = await processMessagingEvents([event], {
+      ...baseOpts,
+      store,
+      pageToken: "",
+    });
+    assert.equal(retried.claimed, 1);
+    assert.equal(store.events.has("mid:rollback"), true);
   });
 });

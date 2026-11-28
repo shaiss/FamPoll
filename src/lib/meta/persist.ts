@@ -100,7 +100,8 @@ export async function processMessagingEvents(
           } else if (await tx.hasRecentOutbound(pageIdEnv, event.psid, now)) {
             // Throttled — claim stays, no outbound mark, no send.
           } else {
-            await tx.markOutbound(event.eventKey, now);
+            // Reservation time = commit time (not batch request-start `now`).
+            await tx.markOutbound(event.eventKey, new Date());
             const personalVoteUrl = await tx.resolvePersonalVoteUrl(pageIdEnv, event.psid, appBase);
             send = {
               pageId: pageIdEnv,

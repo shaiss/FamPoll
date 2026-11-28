@@ -26,7 +26,7 @@
 
 - Always: short bot disclosure (`I'm the {brand} bot.`).
 - If PSID is linked to a live named seat with a personal link: URL button to `https://quorum.family/p/<token>` (that seat only).
-- If not linked: ask them to get their personal link from their organizer — never guess a seat, no public name picker.
+- If not linked: ask them to get their **Messenger opt-in (m.me) link** from their organizer — never a `/p/` voting URL (cookie only; does not link PSID), never guess a seat, no public name picker.
 
 ## Tables
 

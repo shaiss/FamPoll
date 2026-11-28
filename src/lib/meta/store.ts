@@ -147,7 +147,25 @@ export function createMemoryWebhookStore(): WebhookEventStore & {
     events,
     links,
     seatTokens,
-    withTransaction: async (fn) => fn(store),
+    withTransaction: async (fn) => {
+      // Snapshot so a thrown callback rolls back like a real DB transaction.
+      const eventsSnap = new Map(
+        [...events.entries()].map(([k, v]) => [k, { ...v, outboundAt: v.outboundAt ? new Date(v.outboundAt) : null }]),
+      );
+      const linksSnap = new Map([...links.entries()].map(([k, v]) => [k, { ...v }]));
+      const noncesSnap = new Set(nonces);
+      try {
+        return await fn(store);
+      } catch (err) {
+        events.clear();
+        for (const [k, v] of eventsSnap) events.set(k, v);
+        links.clear();
+        for (const [k, v] of linksSnap) links.set(k, v);
+        nonces.clear();
+        for (const n of noncesSnap) nonces.add(n);
+        throw err;
+      }
+    },
     claimEvent: async (event) => {
       if (events.has(event.eventKey)) return false;
       events.set(event.eventKey, {

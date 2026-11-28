@@ -28,7 +28,9 @@ export type MessengerSendBody = {
 /**
  * Build the user-initiated reply body. Linked seats get disclosure + a URL
  * button to their own `/p/<token>` only. Unlinked: disclosure + ask organizer
- * for their personal link — never a name picker or another seat's data.
+ * for the Messenger opt-in (m.me) link — never a name picker, another seat's
+ * data, or a `/p/` voting URL (that only sets a browser cookie and does not
+ * create a PSID↔seat link).
  */
 export function buildInboundReplyMessage(args: {
   personalVoteUrl: string | null;
@@ -49,7 +51,7 @@ export function buildInboundReplyMessage(args: {
     };
   }
   return {
-    text: `${disclosure} Ask your organizer for your personal voting link, then message again after you open it.`,
+    text: `${disclosure} Ask your organizer for your Messenger opt-in link, open it here, then message again.`,
   };
 }
 

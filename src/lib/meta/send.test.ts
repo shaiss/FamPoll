@@ -13,12 +13,13 @@ describe("buildInboundReplyMessage", () => {
     assert.equal(msg.attachment.payload.buttons[0]?.url, "https://quorum.family/p/tok");
   });
 
-  it("asks for organizer link when unlinked — no other seat data", () => {
+  it("asks for Messenger opt-in from organizer when unlinked — not a /p/ URL", () => {
     const msg = buildInboundReplyMessage({ personalVoteUrl: null, brandName: "Quorum" });
     assert.ok("text" in msg);
     assert.match(msg.text, /I'm the Quorum bot/);
-    assert.match(msg.text, /organizer/i);
+    assert.match(msg.text, /Messenger opt-in/i);
     assert.ok(!msg.text.includes("/p/"));
+    assert.ok(!/personal voting link/i.test(msg.text));
   });
 });
 
