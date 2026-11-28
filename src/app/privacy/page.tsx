@@ -44,6 +44,13 @@ export default function PrivacyPage() {
         .
       </p>
 
+      <h2 className={h2}>Who uses {name}</h2>
+      <p className={p}>
+        {name} is used by organizers and the people they invite. Organizers can create seats for
+        guests — including personal-link seats for people who vote without signing in — and enter a
+        display name for each seat. Votes cast from those seats are stored like any other ballot.
+      </p>
+
       <h2 className={h2}>What we collect</h2>
       <ul className={ul}>
         <li>
@@ -55,8 +62,9 @@ export default function PrivacyPage() {
         <li>
           <strong className="font-semibold text-ink">Family groups and seats.</strong> Group names,
           invite codes, seat display names, roles (organizer or member), proxy seats managed by an
-          adult, guest flags, and personal-link seats (token and session cookie) that organizers mint
-          so relatives can vote without signing in.
+          organizer, guest flags, and personal-link seats (a personal-link token plus the{" "}
+          <code className="text-[13px]">fp_seat</code> cookie after claim) that organizers mint so
+          people can vote without signing in.
         </li>
         <li>
           <strong className="font-semibold text-ink">Events, decisions, rounds, and ballots.</strong>{" "}
@@ -64,9 +72,17 @@ export default function PrivacyPage() {
           log lines, and related timestamps that organizers and voters create while using the app.
         </li>
         <li>
+          <strong className="font-semibold text-ink">Cookies.</strong>{" "}
+          <code className="text-[13px]">fp_seat</code> (HttpOnly, about two years) remembers a claimed
+          personal-link seat; <code className="text-[13px]">fp_group</code> (HttpOnly, about one year)
+          remembers which group is active; Clerk sets its own auth cookies for signed-in sessions.
+        </li>
+        <li>
           <strong className="font-semibold text-ink">Organizer email for reminders.</strong> If reminder
           email is configured and an organizer opts a decision into reminders, we email that
-          organizer&apos;s stored address about open rounds. Family members are not emailed.
+          organizer&apos;s stored address about open rounds. Those emails list who still needs to vote
+          (by display name) and may include personal <code className="text-[13px]">/p/</code> voting
+          links for pending personal-link seats. Family members are not emailed.
         </li>
         <li>
           <strong className="font-semibold text-ink">Payments.</strong> Optional payment flows (when
@@ -76,7 +92,23 @@ export default function PrivacyPage() {
         <li>
           <strong className="font-semibold text-ink">Optional feedback.</strong> If you submit in-app
           feedback, we store the sanitized message and, for abuse response only, a link to your account
-          and group. Public GitHub issues created from feedback do not include your name or email.
+          and group. When the feedback-to-GitHub path is configured and an owner approves a submission,
+          a public GitHub issue is created without your name or email.
+        </li>
+      </ul>
+
+      <h2 className={h2}>Public pages anyone with the link can open</h2>
+      <ul className={ul}>
+        <li>
+          <strong className="font-semibold text-ink">Event share summary (<code className="text-[13px]">/s/…</code>).</strong>{" "}
+          Anyone with the share link can see the family name, event details, decision titles and
+          outcomes, activity-log lines (which often include member display names), and a join link that
+          carries the group&apos;s invite code.
+        </li>
+        <li>
+          <strong className="font-semibold text-ink">Invite page (<code className="text-[13px]">/join/…</code>).</strong>{" "}
+          Anyone with the invite link can see the group name and the display names of seats already in
+          the group.
         </li>
       </ul>
 
@@ -87,16 +119,20 @@ export default function PrivacyPage() {
         that case we receive and may store your Page-scoped ID (PSID), the Page ID, message IDs (or
         equivalent event keys), timestamps, and the seat the opt-in is linked to. We do not receive or
         store phone numbers from that flow, and we do not keep message text — only delivery identifiers
-        needed for idempotency and linking. This applies when the Messenger integration is turned on;
-        until then those tables and webhooks are inactive.
+        needed for idempotency and linking. Opt-in links (<code className="text-[13px]">messenger_links</code>
+        ) stay until the linked seat is removed. Webhook idempotency rows are kept for duplicate
+        detection; the current Messenger scaffold does not define an automatic timed delete for those
+        rows. This applies when the Messenger integration is turned on; until then those tables and
+        webhooks are inactive.
       </p>
 
       <h2 className={h2}>Why we use data</h2>
       <p className={p}>
         We use this data to run family voting: authenticate people, show who is in a group, record
-        ballots and results, email organizers about open rounds when they ask for reminders, process
-        optional payments through Stripe, and — when Messenger is enabled — deliver a ballot link in
-        chat. We do not sell personal data.
+        ballots and results, email organizers about open rounds when they ask for reminders, optionally
+        share recent decision titles and share URLs with a family dashboard (famdash) when that
+        integration is configured, process optional payments through Stripe, and — when Messenger is
+        enabled — deliver a ballot link in chat. We do not sell personal data.
       </p>
 
       <h2 className={h2}>Processors</h2>
@@ -105,7 +141,8 @@ export default function PrivacyPage() {
           <strong className="font-semibold text-ink">Clerk</strong> — sign-in and account identity.
         </li>
         <li>
-          <strong className="font-semibold text-ink">Vercel</strong> — hosting and application runtime.
+          <strong className="font-semibold text-ink">Vercel</strong> — hosting and application runtime
+          (including ordinary request logs for the deployment).
         </li>
         <li>
           <strong className="font-semibold text-ink">Postgres database host</strong> — stores the app
@@ -119,19 +156,28 @@ export default function PrivacyPage() {
           <strong className="font-semibold text-ink">Stripe</strong> — optional payments, when enabled.
         </li>
         <li>
+          <strong className="font-semibold text-ink">GitHub</strong> — public issues created from
+          approved feedback, when that bridge is configured.
+        </li>
+        <li>
           <strong className="font-semibold text-ink">Meta</strong> — Messenger delivery to the Page,
           when Messenger is enabled.
         </li>
       </ul>
+      <p className={p}>
+        When <code className="text-[13px]">FAMPOLL_API_KEY</code> is set, the authenticated{" "}
+        <code className="text-[13px]">/api/feed/recent</code> endpoint can share recent decision titles
+        and event share URLs with the family dashboard (famdash).
+      </p>
 
       <h2 className={h2}>Retention and security</h2>
       <p className={p}>
         We keep account, group, event, and ballot data while the group and product need it to show a
-        coherent voting history. When someone leaves a group, open-round ballots for that seat are
-        removed; closed-round ballots may stay with the seat link cleared so settled counts do not
-        change. We protect access with signed-in sessions (and seat cookies for personal links),
-        limit organizer-only actions in the app, and keep secrets out of the client. We do not claim
-        specific certifications on this page.
+        coherent voting history. Leaving a group or having an organizer remove your seat deletes the
+        seat and any ballots still in open rounds; ballots in closed rounds stay (with the seat link
+        cleared) so settled counts do not change. We protect access with Clerk sessions and the cookies
+        above, limit organizer-only actions in the app, and keep secrets out of the client. We do not
+        claim specific certifications on this page.
       </p>
 
       <h2 id="data-deletion" className={h2}>
@@ -139,21 +185,21 @@ export default function PrivacyPage() {
       </h2>
       <ol className="mt-3 list-decimal space-y-2 pl-5 text-[15px] leading-relaxed text-ink-2">
         <li>
-          Email{" "}
+          <strong className="font-semibold text-ink">In the app.</strong> You can leave a group, or an
+          organizer can remove your seat (including a personal-link or guest seat). That deletes the
+          seat and removes that seat&apos;s ballots in rounds that are still open. Ballots already in
+          closed rounds stay on file without naming the seat, so past results do not shift. Leaving or
+          removing a seat does not by itself delete your signed-in account row.
+        </li>
+        <li>
+          <strong className="font-semibold text-ink">By email (manual).</strong> Email{" "}
           <a className="font-semibold underline underline-offset-2" href={`mailto:${LEGAL_CONTACT_EMAIL}`}>
             {LEGAL_CONTACT_EMAIL}
           </a>{" "}
-          from the address on your {name} account, and ask us to delete your {name} account, seats, and
-          any linked Messenger ID.
-        </li>
-        <li>
-          If you only use a personal voting link (no sign-in), ask your group&apos;s organizer to remove
-          your seat, or email us from any address and include the family / group name so we can find
-          the seat.
-        </li>
-        <li>
-          We will delete or de-identify the data we hold for you and confirm by email when that is
-          done.
+          from the address on your {name} account (or, for a personal-link seat, ask your organizer or
+          email us with the family / group name) and ask us to delete your {name} account, seats, and
+          any linked Messenger ID. An operator handles that request by hand — there is no automated
+          account-wipe button — then confirms by email when it is done.
         </li>
         <li>
           To stop further Messenger messages from the Page, block or turn off messages from the Page
@@ -162,13 +208,6 @@ export default function PrivacyPage() {
           PSID↔seat link removed from {name}.
         </li>
       </ol>
-
-      <h2 className={h2}>Children</h2>
-      {/* TODO(Shai): decide product stance on children's accounts / COPPA before claiming a kids policy */}
-      <p className={p}>
-        {name} is used inside family groups. Organizers can create seats for relatives who do not sign
-        in themselves. We have not published a separate children&apos;s privacy policy on this page.
-      </p>
 
       <h2 className={h2}>Contact</h2>
       <p className={p}>

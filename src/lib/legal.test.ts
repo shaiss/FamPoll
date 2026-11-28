@@ -3,9 +3,8 @@ import { describe, it } from "node:test";
 import { LEGAL_CONTACT_EMAIL, LEGAL_LAST_UPDATED } from "./legal";
 
 describe("legal constants", () => {
-  it("exposes a visible placeholder contact (not a real mailbox)", () => {
-    assert.equal(LEGAL_CONTACT_EMAIL, "privacy@TBD");
-    assert.match(LEGAL_CONTACT_EMAIL, /TBD/);
+  it("exposes the public contact mailbox", () => {
+    assert.equal(LEGAL_CONTACT_EMAIL, "shaiss@gmail.com");
   });
 
   it("pins the policy last-updated date for this release", () => {
