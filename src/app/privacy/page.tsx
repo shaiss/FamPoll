@@ -118,10 +118,11 @@ export default function PrivacyPage() {
         that case we receive and may store your Page-scoped ID (PSID), the Page ID, message IDs (or
         equivalent event keys), timestamps, and the seat the opt-in is linked to. We do not receive or
         store phone numbers from that flow, and we do not keep message text — only the delivery
-        identifiers needed to avoid duplicates and to link a seat. Opt-in links stay until the linked
-        seat is removed. Delivery identifiers used to avoid duplicate processing are kept; those rows
-        are not deleted on a timer today; email us to remove them. This applies when the Messenger
-        integration is turned on; until then that Messenger data is not collected.
+        identifiers needed to avoid duplicates and to link a seat. Records of individual Messenger
+        deliveries are deleted automatically after about 30 days. The link between your Messenger
+        account and your seat stays until you leave the group, an organizer removes your seat, or you
+        email us to remove it. This applies when the Messenger integration is turned on; until then
+        that Messenger data is not collected.
       </p>
 
       <h2 className={h2}>Why we use data</h2>
