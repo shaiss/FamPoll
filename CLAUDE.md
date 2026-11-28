@@ -13,7 +13,7 @@ Family voting app: decisions grouped under events, settled in rounds. Next.js 16
 
 - `src/lib/engine/rounds.ts` is the only place that knows the voting rules. Keep it pure and tested.
 - `src/lib/lifecycle.ts` closes rounds and applies what follows. Deadlines are settled lazily on page load (`settleDueRounds`); there is no cron.
-- `src/lib/reminders.ts` sends organizer-only email reminders (via Resend), driven by the secret-guarded `GET /api/tick` route an external pinger calls. Both are inert without `RESEND_API_KEY`/`RESEND_FROM_EMAIL`/`CRON_SECRET`, so the app still deploys green with no secrets and never emails family members.
+- `src/lib/reminders.ts` sends organizer-only email reminders (via Resend), driven by the secret-guarded `GET /api/tick` route. A daily Vercel cron (`0 8 * * *` in `vercel.json`, 08:00 UTC) calls it with `Authorization: Bearer <CRON_SECRET>`; an external pinger is optional. Tick also prunes `meta_webhook_events` older than 30 days. Without `CRON_SECRET` the route fails closed (401); without `RESEND_API_KEY`/`RESEND_FROM_EMAIL` it never emails anyone, so the app still deploys green with no mailer secrets.
 - Server actions in `src/lib/actions/`. User-facing validation errors go through `fail()` in `src/lib/flash.ts` (a redirect with `?error=`), because production hides thrown error text.
 - Read models in `src/lib/queries.ts`; pages under `src/app/` are server components with plain HTML forms.
 - `src/proxy.ts` is the Next 16 replacement for middleware. It redirects protected routes to `/setup` when Clerk keys are missing so the app deploys green without secrets.
