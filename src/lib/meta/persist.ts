@@ -75,8 +75,8 @@ export async function processMessagingEvents(
   }
 
   const store = opts.store ?? createDrizzleWebhookStore();
-  const nowMs = opts.now !== undefined ? opts.now : Date.now();
-  const now = new Date(nowMs);
+  /** Honors injectable `opts.now`; otherwise wall clock. Re-read at each use. */
+  const currentMs = () => (opts.now !== undefined ? opts.now : Date.now());
   const appBase = (opts.appBase ?? "").replace(/\/$/, "") || "https://quorum.family";
   const pageToken = opts.pageToken?.trim() || "";
   const canSend = Boolean(pageToken && pageIdEnv);
@@ -110,25 +110,28 @@ export async function processMessagingEvents(
             psid: event.psid,
             ref: event.ref,
             refSecret: opts.refSecret,
-            now: nowMs,
+            now: currentMs(),
           });
         }
 
         let send: PendingSend | null = null;
         let windowSkipped = false;
         if (event.kind === "message") {
+          // Re-read clock after claim (not batch-start) so a mid-claim expiry
+          // cannot reserve the throttle slot.
+          const checkMs = currentMs();
           if (!canSend) {
             logMeta("page token unset; skip send");
-          } else if (!isWithinResponseWindow(event.timestamp, nowMs)) {
+          } else if (!isWithinResponseWindow(event.timestamp, checkMs)) {
             // Fail closed for missing/invalid/expired inbound timestamps.
             // No outbound mark — claim stays so Meta retries do not re-queue.
             logMeta("response window closed; skip send");
             windowSkipped = true;
-          } else if (await tx.hasRecentOutbound(pageIdEnv, event.psid, now)) {
+          } else if (await tx.hasRecentOutbound(pageIdEnv, event.psid, new Date(checkMs))) {
             // Throttled — claim stays, no outbound mark, no send.
           } else {
-            // Reservation time = commit time (not batch request-start `now`).
-            await tx.markOutbound(event.eventKey, new Date());
+            // Reservation time honors the same injectable/wall clock.
+            await tx.markOutbound(event.eventKey, new Date(currentMs()));
             const personalVoteUrl = await tx.resolvePersonalVoteUrl(pageIdEnv, event.psid, appBase);
             send = {
               pageId: pageIdEnv,

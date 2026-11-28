@@ -325,4 +325,64 @@ describe("processMessagingEvents (memory store)", () => {
     assert.equal(pageIdsEqual("PAGE1", "PAGE2"), false);
     assert.equal(pageIdsEqual("PAGE1", "PAGE10"), false);
   });
+
+  it("does not reserve outbound when the window expires between claim and the post-claim check", async () => {
+    const store = createMemoryWebhookStore();
+    const inboundAt = NOW - (MESSAGING_WINDOW_MS - 1); // inside window at batch start
+    let clockMs = NOW;
+    const originalClaim = store.claimEvent.bind(store);
+    store.claimEvent = async (event) => {
+      const ok = await originalClaim(event);
+      // Advance past the 24h window after claim, before the early window check.
+      clockMs = inboundAt + MESSAGING_WINDOW_MS;
+      return ok;
+    };
+
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+
+    const expired = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-race", psid: "U-RACE", timestamp: inboundAt })],
+      {
+        refSecret: SECRET,
+        pageIdEnv: PAGE,
+        store,
+        pageToken: "PAGE_TOKEN",
+        fetchImpl,
+        get now() {
+          return clockMs;
+        },
+      },
+    );
+    assert.equal(expired.claimed, 1);
+    assert.equal(expired.replied, 0);
+    assert.equal(expired.skipped, 1);
+    assert.equal(calls.length, 0);
+    assert.equal(store.events.get("mid:win-race")?.outboundAt, null);
+
+    // Same PSID, fresh inbound still inside the (advanced) window — must not be
+    // wrongly suppressed by a stale throttle reservation from the expired event.
+    clockMs = inboundAt + MESSAGING_WINDOW_MS + 1_000;
+    const followUpInbound = clockMs - 1_000;
+    const followUp = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-race-2", psid: "U-RACE", timestamp: followUpInbound })],
+      {
+        refSecret: SECRET,
+        pageIdEnv: PAGE,
+        store,
+        pageToken: "PAGE_TOKEN",
+        fetchImpl,
+        get now() {
+          return clockMs;
+        },
+      },
+    );
+    assert.equal(followUp.claimed, 1);
+    assert.equal(followUp.replied, 1);
+    assert.equal(calls.length, 1);
+    assert.ok(store.events.get("mid:win-race-2")?.outboundAt);
+  });
 });
