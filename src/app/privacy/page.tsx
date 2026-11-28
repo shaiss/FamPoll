@@ -172,9 +172,10 @@ export default function PrivacyPage() {
         We keep account, group, event, and ballot data while the group and product need it to show a
         coherent voting history. Leaving a group or having an organizer remove your seat deletes the
         seat and any ballots still in open rounds; ballots in closed rounds stay (with the seat link
-        cleared) so settled counts do not change. We protect access with Clerk sessions and the cookies
-        above, limit organizer-only actions in the app, and keep secrets out of the client. We do not
-        claim specific certifications on this page.
+        cleared) so settled counts do not change — unless you are the only signed-in member of the
+        group, in which case leaving deletes the whole group and its history. We protect access with
+        Clerk sessions and the cookies above, limit organizer-only actions in the app, and keep secrets
+        out of the client. We do not claim specific certifications on this page.
       </p>
 
       <h2 id="data-deletion" className={h2}>
@@ -185,8 +186,10 @@ export default function PrivacyPage() {
           <strong className="font-semibold text-ink">In the app.</strong> You can leave a group, or an
           organizer can remove your seat (including a personal-link or guest seat). That deletes the
           seat and removes that seat&apos;s ballots in rounds that are still open. Ballots already in
-          closed rounds stay on file without naming the seat, so past results do not shift. Leaving or
-          removing a seat does not by itself delete your signed-in account.
+          closed rounds stay on file without naming the seat, so past results do not shift — unless you
+          are the only signed-in member of the group, in which case leaving deletes the whole group,
+          including its closed-round ballots. Leaving or removing a seat does not by itself delete your
+          signed-in account.
         </li>
         <li>
           <strong className="font-semibold text-ink">By email (manual).</strong> Email{" "}
