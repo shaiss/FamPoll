@@ -156,9 +156,10 @@ export default function PrivacyPage() {
           done.
         </li>
         <li>
-          To stop Messenger contact with the Page: block the Page or delete the conversation in
-          Messenger. That stops further messages in Messenger; separately email us if you also want
-          the stored PSID↔seat link removed from {name}.
+          To stop further Messenger messages from the Page, block or turn off messages from the Page
+          in Messenger. Deleting the conversation only removes the thread from your view; it does not
+          stop the Page from messaging you later. Separately email us if you also want the stored
+          PSID↔seat link removed from {name}.
         </li>
       </ol>
 
