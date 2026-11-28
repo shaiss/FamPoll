@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMessengerRefToken } from "./ref-token";
-import { processMessagingEvents } from "./persist";
-import { META_GRAPH_VERSION } from "./send";
+import { pageIdsEqual, processMessagingEvents } from "./persist";
+import { META_GRAPH_VERSION, MESSAGING_WINDOW_MS } from "./send";
 import { createMemoryWebhookStore } from "./store";
 import type { NormalizedMessagingEvent } from "./events";
 
@@ -15,7 +15,7 @@ function msg(partial: Partial<NormalizedMessagingEvent> & Pick<NormalizedMessagi
     pageId: PAGE,
     kind: "message",
     ref: null,
-    timestamp: 1000,
+    timestamp: NOW - 1_000,
     ...partial,
   };
 }
@@ -259,5 +259,70 @@ describe("processMessagingEvents (memory store)", () => {
     });
     assert.equal(retried.claimed, 1);
     assert.equal(store.events.has("mid:rollback"), true);
+  });
+
+  it("sends when inbound timestamp is just inside the 24h window", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const result = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-in", psid: "U1", timestamp: NOW - (MESSAGING_WINDOW_MS - 1) })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(result.replied, 1);
+    assert.equal(result.skipped, 0);
+    assert.equal(calls.length, 1);
+  });
+
+  it("skips send at exactly 24h and just over, without Graph call", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const exact = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-eq", psid: "U1", timestamp: NOW - MESSAGING_WINDOW_MS })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(exact.claimed, 1);
+    assert.equal(exact.replied, 0);
+    assert.equal(exact.skipped, 1);
+    assert.equal(calls.length, 0);
+    assert.equal(store.events.get("mid:win-eq")?.outboundAt, null);
+
+    const over = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-over", psid: "U2", timestamp: NOW - (MESSAGING_WINDOW_MS + 1) })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(over.replied, 0);
+    assert.equal(over.skipped, 1);
+    assert.equal(calls.length, 0);
+  });
+
+  it("fails closed and skips send when inbound timestamp is missing/invalid", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const result = await processMessagingEvents(
+      [msg({ eventKey: "mid:win-bad", psid: "U1", timestamp: 0 })],
+      { ...baseOpts, store, pageToken: "PAGE_TOKEN", fetchImpl },
+    );
+    assert.equal(result.claimed, 1);
+    assert.equal(result.replied, 0);
+    assert.equal(result.skipped, 1);
+    assert.equal(calls.length, 0);
+  });
+
+  it("pageIdsEqual is length-checked and equal for matching ids", () => {
+    assert.equal(pageIdsEqual("PAGE1", "PAGE1"), true);
+    assert.equal(pageIdsEqual("PAGE1", "PAGE2"), false);
+    assert.equal(pageIdsEqual("PAGE1", "PAGE10"), false);
   });
 });

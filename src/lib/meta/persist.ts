@@ -1,8 +1,15 @@
+import { timingSafeEqual } from "node:crypto";
 import { lt } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/lib/db";
 import type { NormalizedMessagingEvent } from "./events";
 import { logMeta } from "./log";
-import { buildInboundReplyMessage, sendPageMessage, type MessengerTextMessage, type MessengerButtonMessage } from "./send";
+import {
+  buildInboundReplyMessage,
+  isWithinResponseWindow,
+  sendPageMessage,
+  type MessengerTextMessage,
+  type MessengerButtonMessage,
+} from "./send";
 import { createDrizzleWebhookStore, type WebhookEventStore } from "./store";
 
 export type ProcessMessagingOptions = {
@@ -12,6 +19,7 @@ export type ProcessMessagingOptions = {
   pageIdEnv?: string | null;
   appBase?: string;
   brandName?: string;
+  /** Injectable clock (ms). Used for throttle and the 24h RESPONSE window. */
   now?: number;
   store?: WebhookEventStore;
   fetchImpl?: typeof fetch;
@@ -30,7 +38,17 @@ type PendingSend = {
   pageId: string;
   recipientPsid: string;
   message: MessengerTextMessage | MessengerButtonMessage;
+  /** Meta inbound event `timestamp` (ms). Rechecked before Graph send. */
+  inboundTimestampMs: number;
 };
+
+/** Timing-safe equality for configured Page id vs entry.id. */
+export function pageIdsEqual(a: string, b: string): boolean {
+  const ba = Buffer.from(a);
+  const bb = Buffer.from(b);
+  if (ba.length !== bb.length) return false;
+  return timingSafeEqual(ba, bb);
+}
 
 /**
  * Process normalized messaging events for the configured Page only.
@@ -42,6 +60,9 @@ type PendingSend = {
  * Per matching event, in one DB transaction: claim → optional seat link → for
  * inbound `message` events, mark outbound. Send uses `/{META_PAGE_ID}/messages`
  * (env), never a foreign entry.id. `canSend` needs both page token and page id.
+ *
+ * Before any RESPONSE Graph call, rechecks the inbound 24h messaging window
+ * using the stored Meta event timestamp (fail closed if missing/invalid).
  */
 export async function processMessagingEvents(
   events: NormalizedMessagingEvent[],
@@ -54,7 +75,7 @@ export async function processMessagingEvents(
   }
 
   const store = opts.store ?? createDrizzleWebhookStore();
-  const nowMs = opts.now ?? Date.now();
+  const nowMs = opts.now !== undefined ? opts.now : Date.now();
   const now = new Date(nowMs);
   const appBase = (opts.appBase ?? "").replace(/\/$/, "") || "https://quorum.family";
   const pageToken = opts.pageToken?.trim() || "";
@@ -68,7 +89,7 @@ export async function processMessagingEvents(
   const pending: PendingSend[] = [];
 
   for (const event of events) {
-    if (event.pageId !== pageIdEnv) {
+    if (!pageIdsEqual(event.pageId, pageIdEnv)) {
       logMeta("foreign page entry skipped");
       skipped += 1;
       continue;
@@ -94,9 +115,15 @@ export async function processMessagingEvents(
         }
 
         let send: PendingSend | null = null;
+        let windowSkipped = false;
         if (event.kind === "message") {
           if (!canSend) {
             logMeta("page token unset; skip send");
+          } else if (!isWithinResponseWindow(event.timestamp, nowMs)) {
+            // Fail closed for missing/invalid/expired inbound timestamps.
+            // No outbound mark — claim stays so Meta retries do not re-queue.
+            logMeta("response window closed; skip send");
+            windowSkipped = true;
           } else if (await tx.hasRecentOutbound(pageIdEnv, event.psid, now)) {
             // Throttled — claim stays, no outbound mark, no send.
           } else {
@@ -110,11 +137,12 @@ export async function processMessagingEvents(
                 personalVoteUrl,
                 brandName: opts.brandName,
               }),
+              inboundTimestampMs: event.timestamp,
             };
           }
         }
 
-        return { type: "claimed" as const, linkResult, send };
+        return { type: "claimed" as const, linkResult, send, windowSkipped };
       });
 
       if (outcome.type === "duplicate") {
@@ -123,6 +151,7 @@ export async function processMessagingEvents(
       }
       claimed += 1;
       if (outcome.linkResult === "linked") linked += 1;
+      if (outcome.windowSkipped) skipped += 1;
       if (outcome.send) pending.push(outcome.send);
     } catch (err) {
       txnFailed = true;
@@ -132,6 +161,13 @@ export async function processMessagingEvents(
 
   if (canSend) {
     for (const job of pending) {
+      // Recheck immediately before the Graph call (injectable clock).
+      const sendNowMs = opts.now !== undefined ? opts.now : Date.now();
+      if (!isWithinResponseWindow(job.inboundTimestampMs, sendNowMs)) {
+        logMeta("response window closed; skip send");
+        skipped += 1;
+        continue;
+      }
       const result = await sendPageMessage({
         pageId: pageIdEnv,
         pageToken,

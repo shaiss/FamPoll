@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildInboundReplyMessage, sendPageMessage } from "./send";
+import {
+  buildInboundReplyMessage,
+  graphMessagesUrl,
+  isWithinResponseWindow,
+  META_GRAPH_VERSION,
+  MESSAGING_WINDOW_MS,
+  sendPageMessage,
+} from "./send";
 
 describe("buildInboundReplyMessage", () => {
   it("includes disclosure and a button for a linked personal URL", () => {
@@ -23,6 +30,39 @@ describe("buildInboundReplyMessage", () => {
   });
 });
 
+describe("isWithinResponseWindow", () => {
+  const now = Date.parse("2026-11-28T12:00:00Z");
+
+  it("allows just inside the 24h window", () => {
+    assert.equal(isWithinResponseWindow(now - (MESSAGING_WINDOW_MS - 1), now), true);
+  });
+
+  it("rejects exactly 24h", () => {
+    assert.equal(isWithinResponseWindow(now - MESSAGING_WINDOW_MS, now), false);
+  });
+
+  it("rejects just over 24h", () => {
+    assert.equal(isWithinResponseWindow(now - (MESSAGING_WINDOW_MS + 1), now), false);
+  });
+
+  it("fails closed on missing or invalid timestamps", () => {
+    assert.equal(isWithinResponseWindow(undefined, now), false);
+    assert.equal(isWithinResponseWindow(null, now), false);
+    assert.equal(isWithinResponseWindow(0, now), false);
+    assert.equal(isWithinResponseWindow(-1, now), false);
+    assert.equal(isWithinResponseWindow(Number.NaN, now), false);
+    assert.equal(isWithinResponseWindow(now - 1, Number.NaN), false);
+  });
+});
+
+describe("graphMessagesUrl / META_GRAPH_VERSION", () => {
+  it("uses the single exported Graph version constant", () => {
+    assert.equal(META_GRAPH_VERSION, "v27.0");
+    assert.equal(graphMessagesUrl("PAGE1"), `https://graph.facebook.com/${META_GRAPH_VERSION}/PAGE1/messages`);
+    assert.match(graphMessagesUrl("PAGE1"), /graph\.facebook\.com\/v27\.0\/PAGE1\/messages/);
+  });
+});
+
 describe("sendPageMessage", () => {
   it("POSTs RESPONSE with the correct payload once", async () => {
     const calls: Array<{ url: string; init: RequestInit }> = [];
@@ -40,7 +80,7 @@ describe("sendPageMessage", () => {
     });
     assert.equal(result, "sent");
     assert.equal(calls.length, 1);
-    assert.match(calls[0]!.url, /graph\.facebook\.com\/v21\.0\/PAGE1\/messages/);
+    assert.equal(calls[0]!.url, `https://graph.facebook.com/${META_GRAPH_VERSION}/PAGE1/messages`);
     const body = JSON.parse(String(calls[0]!.init.body));
     assert.equal(body.messaging_type, "RESPONSE");
     assert.equal(body.recipient.id, "PSID1");

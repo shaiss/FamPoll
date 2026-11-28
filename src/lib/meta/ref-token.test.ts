@@ -63,11 +63,17 @@ describe("messenger ref tokens", () => {
     assert.ok(exp > Math.floor(NOW / 1000));
   });
 
-  it("isSafeMemberId rejects '-' and '_' (ref tokens split on '-')", () => {
+  it("isSafeMemberId matches newId alphabet with length cap 14", () => {
     assert.equal(isSafeMemberId("seatabc"), true);
+    assert.equal(isSafeMemberId("0123456789abcd"), true); // 14 chars, alphabet-safe
     assert.equal(isSafeMemberId("seat-abc"), false);
     assert.equal(isSafeMemberId("seat_abc"), false);
     assert.equal(isSafeMemberId("SeatAbc"), false);
+    assert.equal(isSafeMemberId("seatlo"), false); // l and o excluded
+    assert.equal(isSafeMemberId("hello"), false); // l
+    assert.equal(isSafeMemberId("photo"), false); // o
+    assert.equal(isSafeMemberId("0123456789abcde"), false); // length 15
+    assert.equal(isSafeMemberId(""), false);
     assert.throws(() => createMessengerRefToken("seat-abc", SECRET, { now: NOW, nonce: "aa" }));
     assert.equal(verifyMessengerRefToken("v1-seat_abc-1-aa-bb", SECRET, { now: NOW }), null);
   });

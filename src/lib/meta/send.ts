@@ -1,10 +1,29 @@
 import { brand } from "@/lib/brand";
 
 /** Graph API version for Page Send (user-initiated RESPONSE only). */
-export const META_GRAPH_VERSION = "v21.0";
+export const META_GRAPH_VERSION = "v27.0";
 
 /** Per-PSID throttle window for outbound replies. */
 export const OUTBOUND_THROTTLE_MS = 10_000;
+
+/** Meta user-initiated RESPONSE messaging window (24 hours). */
+export const MESSAGING_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * True when a RESPONSE send is still allowed for an inbound message timestamp
+ * (Meta event `timestamp`, milliseconds). Fail closed on missing/invalid.
+ * Exactly 24h or older is outside the window.
+ */
+export function isWithinResponseWindow(
+  inboundTimestampMs: number | null | undefined,
+  nowMs: number,
+): boolean {
+  if (typeof inboundTimestampMs !== "number" || !Number.isFinite(inboundTimestampMs) || inboundTimestampMs <= 0) {
+    return false;
+  }
+  if (!Number.isFinite(nowMs)) return false;
+  return nowMs - inboundTimestampMs < MESSAGING_WINDOW_MS;
+}
 
 export type MessengerButtonMessage = {
   attachment: {
