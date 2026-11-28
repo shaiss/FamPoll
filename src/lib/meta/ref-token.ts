@@ -30,8 +30,9 @@ function timingSafeStringEqual(a: string, b: string): boolean {
   return timingSafeEqual(ba, bb);
 }
 
-function isSafeMemberId(id: string): boolean {
-  return /^[0-9a-zA-Z_-]+$/.test(id);
+/** Matches `newId()` alphabet (lowercase alphanumeric). No `-`/`_` — ref tokens split on `-`. */
+export function isSafeMemberId(id: string): boolean {
+  return /^[0-9a-z]+$/.test(id);
 }
 
 /**

@@ -2,15 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createMessengerRefToken } from "./ref-token";
 import { processMessagingEvents } from "./persist";
+import { META_GRAPH_VERSION } from "./send";
 import { createMemoryWebhookStore } from "./store";
 import type { NormalizedMessagingEvent } from "./events";
 
 const SECRET = "ref-secret";
 const NOW = Date.parse("2026-11-28T12:00:00Z");
+const PAGE = "PAGE1";
 
 function msg(partial: Partial<NormalizedMessagingEvent> & Pick<NormalizedMessagingEvent, "eventKey" | "psid">): NormalizedMessagingEvent {
   return {
-    pageId: "PAGE1",
+    pageId: PAGE,
     kind: "message",
     ref: null,
     timestamp: 1000,
@@ -18,14 +20,16 @@ function msg(partial: Partial<NormalizedMessagingEvent> & Pick<NormalizedMessagi
   };
 }
 
+const baseOpts = { refSecret: SECRET, now: NOW, pageIdEnv: PAGE };
+
 describe("processMessagingEvents (memory store)", () => {
   it("claims once; duplicate is a no-op", async () => {
     const store = createMemoryWebhookStore();
     const event = msg({ eventKey: "mid:1", psid: "U1" });
-    const first = await processMessagingEvents([event], { refSecret: SECRET, store, now: NOW, pageToken: "" });
+    const first = await processMessagingEvents([event], { ...baseOpts, store, pageToken: "" });
     assert.equal(first.claimed, 1);
     assert.equal(first.skipped, 0);
-    const second = await processMessagingEvents([event], { refSecret: SECRET, store, now: NOW, pageToken: "" });
+    const second = await processMessagingEvents([event], { ...baseOpts, store, pageToken: "" });
     assert.equal(second.claimed, 0);
     assert.equal(second.skipped, 1);
   });
@@ -34,14 +38,14 @@ describe("processMessagingEvents (memory store)", () => {
     const store = createMemoryWebhookStore();
     const token = createMessengerRefToken("seat1", SECRET, { now: NOW, nonce: "deadbeefcafebabe" });
     const optin: NormalizedMessagingEvent = {
-      pageId: "PAGE1",
+      pageId: PAGE,
       psid: "U2",
       kind: "optin",
       eventKey: "h:abc",
       ref: token,
       timestamp: 2000,
     };
-    const linked = await processMessagingEvents([optin], { refSecret: SECRET, store, now: NOW });
+    const linked = await processMessagingEvents([optin], { ...baseOpts, store });
     assert.equal(linked.linked, 1);
 
     const replay: NormalizedMessagingEvent = {
@@ -49,7 +53,7 @@ describe("processMessagingEvents (memory store)", () => {
       eventKey: "h:def",
       psid: "U3",
     };
-    const again = await processMessagingEvents([replay], { refSecret: SECRET, store, now: NOW });
+    const again = await processMessagingEvents([replay], { ...baseOpts, store });
     assert.equal(again.claimed, 1);
     assert.equal(again.linked, 0);
   });
@@ -61,7 +65,7 @@ describe("processMessagingEvents (memory store)", () => {
     await processMessagingEvents(
       [
         {
-          pageId: "PAGE1",
+          pageId: PAGE,
           psid: "U9",
           kind: "optin",
           eventKey: "h:link",
@@ -69,20 +73,19 @@ describe("processMessagingEvents (memory store)", () => {
           timestamp: 1,
         },
       ],
-      { refSecret: SECRET, store, now: NOW },
+      { ...baseOpts, store },
     );
 
-    const calls: unknown[] = [];
-    const fetchImpl: typeof fetch = async (_url, init) => {
-      calls.push(JSON.parse(String(init?.body)));
+    const calls: Array<{ url: string; body: unknown }> = [];
+    const fetchImpl: typeof fetch = async (url, init) => {
+      calls.push({ url: String(url), body: JSON.parse(String(init?.body)) });
       return new Response("{}", { status: 200 });
     };
 
     const event = msg({ eventKey: "mid:send1", psid: "U9" });
     const sent = await processMessagingEvents([event], {
-      refSecret: SECRET,
+      ...baseOpts,
       store,
-      now: NOW,
       pageToken: "PAGE_TOKEN",
       appBase: "https://quorum.family",
       brandName: "Quorum",
@@ -90,14 +93,14 @@ describe("processMessagingEvents (memory store)", () => {
     });
     assert.equal(sent.replied, 1);
     assert.equal(calls.length, 1);
-    const body = calls[0] as { messaging_type: string; message: { attachment?: { payload: { buttons: { url: string }[] } } } };
+    assert.equal(calls[0]!.url, `https://graph.facebook.com/${META_GRAPH_VERSION}/${PAGE}/messages`);
+    const body = calls[0]!.body as { messaging_type: string; message: { attachment?: { payload: { buttons: { url: string }[] } } } };
     assert.equal(body.messaging_type, "RESPONSE");
     assert.equal(body.message.attachment?.payload.buttons[0]?.url, "https://quorum.family/p/p-tok");
 
     const dup = await processMessagingEvents([event], {
-      refSecret: SECRET,
+      ...baseOpts,
       store,
-      now: NOW,
       pageToken: "PAGE_TOKEN",
       fetchImpl,
     });
@@ -106,7 +109,7 @@ describe("processMessagingEvents (memory store)", () => {
     assert.equal(calls.length, 1);
 
     const noToken = await processMessagingEvents([msg({ eventKey: "mid:send2", psid: "U9" })], {
-      refSecret: SECRET,
+      ...baseOpts,
       store,
       now: NOW + 60_000,
       pageToken: "",
@@ -117,6 +120,80 @@ describe("processMessagingEvents (memory store)", () => {
     assert.equal(calls.length, 1);
   });
 
+  it("skips a foreign entry.id with no claim, link, or send", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const foreign = msg({ eventKey: "mid:foreign", psid: "U1", pageId: "OTHER_PAGE" });
+    const result = await processMessagingEvents([foreign], {
+      ...baseOpts,
+      store,
+      pageToken: "PAGE_TOKEN",
+      fetchImpl,
+    });
+    assert.equal(result.claimed, 0);
+    assert.equal(result.linked, 0);
+    assert.equal(result.replied, 0);
+    assert.equal(result.skipped, 1);
+    assert.equal(store.events.size, 0);
+    assert.equal(store.links.size, 0);
+    assert.equal(calls.length, 0);
+  });
+
+  it("does not send when META_PAGE_ID is missing", async () => {
+    const store = createMemoryWebhookStore();
+    const calls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      calls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    const result = await processMessagingEvents([msg({ eventKey: "mid:nopage", psid: "U1" })], {
+      refSecret: SECRET,
+      store,
+      now: NOW,
+      pageToken: "PAGE_TOKEN",
+      pageIdEnv: "",
+      fetchImpl,
+    });
+    assert.equal(result.claimed, 0);
+    assert.equal(result.replied, 0);
+    assert.equal(store.events.size, 0);
+    assert.equal(calls.length, 0);
+  });
+
+  it("POSTs send to the env page id, not a mismatched entry id", async () => {
+    const store = createMemoryWebhookStore();
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async (url) => {
+      urls.push(String(url));
+      return new Response("{}", { status: 200 });
+    };
+    await processMessagingEvents([msg({ eventKey: "mid:envpage", psid: "U1" })], {
+      ...baseOpts,
+      store,
+      pageToken: "PAGE_TOKEN",
+      pageIdEnv: "ENV_PAGE_ID",
+      // event.pageId is PAGE1 — foreign relative to ENV_PAGE_ID, so first assert skip;
+      fetchImpl,
+    });
+    // With mismatched event.pageId vs pageIdEnv, nothing sends.
+    assert.equal(urls.length, 0);
+
+    const matched = msg({ eventKey: "mid:envpage2", psid: "U1", pageId: "ENV_PAGE_ID" });
+    await processMessagingEvents([matched], {
+      ...baseOpts,
+      store,
+      pageToken: "PAGE_TOKEN",
+      pageIdEnv: "ENV_PAGE_ID",
+      fetchImpl,
+    });
+    assert.equal(urls.length, 1);
+    assert.equal(urls[0], `https://graph.facebook.com/${META_GRAPH_VERSION}/ENV_PAGE_ID/messages`);
+  });
+
   it("sends unlinked disclosure text without a /p button", async () => {
     const store = createMemoryWebhookStore();
     const calls: unknown[] = [];
@@ -125,9 +202,8 @@ describe("processMessagingEvents (memory store)", () => {
       return new Response("{}", { status: 200 });
     };
     await processMessagingEvents([msg({ eventKey: "mid:ul", psid: "UNLINKED" })], {
-      refSecret: SECRET,
+      ...baseOpts,
       store,
-      now: NOW,
       pageToken: "PAGE_TOKEN",
       brandName: "Quorum",
       fetchImpl,
@@ -146,9 +222,8 @@ describe("processMessagingEvents (memory store)", () => {
       },
     });
     const result = await processMessagingEvents([msg({ eventKey: "mid:x", psid: "U" })], {
-      refSecret: SECRET,
+      ...baseOpts,
       store: boom,
-      now: NOW,
       pageToken: "PAGE_TOKEN",
     });
     assert.equal(result.txnFailed, true);

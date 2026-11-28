@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   buildMessengerOptInUrl,
   createMessengerRefToken,
+  isSafeMemberId,
   verifyMessengerRefToken,
 } from "./ref-token";
 
@@ -60,5 +61,14 @@ describe("messenger ref tokens", () => {
     assert.ok(url.includes(encodeURIComponent(token)));
     assert.ok(verifyMessengerRefToken(token, SECRET, { now: NOW }));
     assert.ok(exp > Math.floor(NOW / 1000));
+  });
+
+  it("isSafeMemberId rejects '-' and '_' (ref tokens split on '-')", () => {
+    assert.equal(isSafeMemberId("seatabc"), true);
+    assert.equal(isSafeMemberId("seat-abc"), false);
+    assert.equal(isSafeMemberId("seat_abc"), false);
+    assert.equal(isSafeMemberId("SeatAbc"), false);
+    assert.throws(() => createMessengerRefToken("seat-abc", SECRET, { now: NOW, nonce: "aa" }));
+    assert.equal(verifyMessengerRefToken("v1-seat_abc-1-aa-bb", SECRET, { now: NOW }), null);
   });
 });

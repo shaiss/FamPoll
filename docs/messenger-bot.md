@@ -18,8 +18,9 @@
 ## Inbound processing
 
 1. Parse `object === "page"` messaging events (skip echoes, Page-self, delivery/read, events with no reliable key).
-2. Per event, **one DB transaction**: claim `meta_webhook_events` → optional seat link on optin/postback/referral `ref` → for `message` events, mark `outbound_at` when a reply is committed.
-3. After commit, call Graph Send with `messaging_type: RESPONSE` to that event’s sender PSID only (24h window — always a reply to inbound). Missing `META_PAGE_TOKEN` → skip send (fail safe).
+2. **Page gate:** only `entry.id === META_PAGE_ID` is processed. Foreign Page ids are skipped (static log, no IDs). If `META_PAGE_ID` is unset, return **200** after signature verify and process nothing.
+3. Per matching event, **one DB transaction**: claim `meta_webhook_events` → optional seat link on optin/postback/referral `ref` → for `message` events, mark `outbound_at` when a reply is committed.
+4. After commit, call Graph `POST /{META_PAGE_ID}/messages` with `messaging_type: RESPONSE` to that event’s sender PSID only (24h window). Send requires **both** `META_PAGE_TOKEN` and `META_PAGE_ID`; either missing → skip send (fail safe). The Send URL always uses the env Page id, never a foreign `entry.id`.
 
 ### Reply content
 
@@ -47,7 +48,7 @@ Meta-safe charset (alphanumeric + `-` / `_` / `=` only): `v1-<memberId>-<exp>-<n
 | `META_APP_SECRET` | `X-Hub-Signature-256` |
 | `META_REF_SECRET` | Signed m.me `ref` tokens |
 | `META_PAGE_USERNAME` | Page handle for m.me URLs |
-| `META_PAGE_ID` | Page id for Graph Send path |
+| `META_PAGE_ID` | Allowed Page id (webhook gate) and Graph Send path `/{META_PAGE_ID}/messages` |
 | `META_PAGE_TOKEN` | Page access token for RESPONSE sends (**server-only**, never `NEXT_PUBLIC_`) |
 
 ## What this is not

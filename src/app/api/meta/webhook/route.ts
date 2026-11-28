@@ -60,6 +60,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true, ignored: "invalid json" });
   }
 
+  // Signature OK. Without META_PAGE_ID we acknowledge but do no claim/link/send.
+  if (!env.metaPageId.trim()) {
+    logMeta("page id unset; skip processing");
+    return NextResponse.json({ ok: true, claimed: 0, linked: 0, skipped: 0, replied: 0 });
+  }
+
   const events = parsePageMessagingEvents(parsed);
   if (events.length === 0 || !hasDatabase) {
     return NextResponse.json({ ok: true, claimed: 0, linked: 0, skipped: 0, replied: 0 });
