@@ -335,7 +335,10 @@ export const feedbackRelations = relations(feedback, ({ one }) => ({
 /**
  * Idempotency for Meta Page webhooks. Stores only page-scoped ids and an event
  * key — never message text or other PII. `event_key` is the message mid, or a
- * hash of psid+timestamp+kind for postbacks / optins / referrals.
+ * hash of page_id+psid+timestamp+kind for postbacks / optins / referrals.
+ * `outbound_at` is set in the same transaction as the claim when we commit to
+ * a user-initiated RESPONSE reply (idempotent; Send failures after commit are
+ * not retried inline).
  */
 export const metaWebhookEvents = pgTable(
   "meta_webhook_events",
@@ -348,14 +351,19 @@ export const metaWebhookEvents = pgTable(
     /** message | postback | optin | referral | other */
     kind: text("kind").notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Set when this event committed to an outbound RESPONSE (before the Send call). */
+    outboundAt: timestamp("outbound_at", { withTimezone: true }),
   },
-  (t) => [uniqueIndex("meta_webhook_events_event_key_unique").on(t.eventKey)],
+  (t) => [
+    uniqueIndex("meta_webhook_events_event_key_unique").on(t.eventKey),
+    index("meta_webhook_events_received_at_idx").on(t.receivedAt),
+    index("meta_webhook_events_outbound_psid_idx").on(t.pageId, t.psid, t.outboundAt),
+  ],
 );
 
 /**
  * Opt-in link from a Messenger PSID to a named seat (`members` row). Created
  * when a signed short-lived `ref` on an m.me link is verified by the webhook.
- * No Send API: this table only records the opt-in.
  */
 export const messengerLinks = pgTable(
   "messenger_links",
@@ -372,9 +380,9 @@ export const messengerLinks = pgTable(
   },
   (t) => [
     uniqueIndex("messenger_links_psid_page_unique").on(t.psid, t.pageId),
+    // Also covers lookups by member_id alone (leftmost prefix).
     uniqueIndex("messenger_links_member_page_unique").on(t.memberId, t.pageId),
     uniqueIndex("messenger_links_ref_nonce_unique").on(t.refNonce),
-    index("messenger_links_member_idx").on(t.memberId),
   ],
 );
 

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
+import { brand } from "@/lib/brand";
 import { env, hasDatabase, hasMetaAppSecret, hasMetaVerifyToken } from "@/lib/env";
 import { parsePageMessagingEvents } from "@/lib/meta/events";
+import { logMeta } from "@/lib/meta/log";
 import { processMessagingEvents } from "@/lib/meta/persist";
 import { verifyMetaHubChallenge, verifyMetaSignature } from "@/lib/meta/signature";
 
@@ -8,16 +10,19 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * Meta Page webhook (no-send scaffold).
+ * Meta Page webhook.
  *
  * GET — verification handshake: return hub.challenge only when mode=subscribe
  * and hub.verify_token matches META_VERIFY_TOKEN (timing-safe). Fail closed
  * when the env var is unset.
  *
- * POST — read the raw body, verify X-Hub-Signature-256 against META_APP_SECRET,
- * then record messaging events for idempotency and optional PSID→seat opt-in.
- * Never calls the Send API or Graph API. Stores no message text and no PII
- * beyond the page-scoped id (PSID).
+ * POST — verify X-Hub-Signature-256 against the raw body bytes + META_APP_SECRET.
+ * On success: claim events (idempotent), optional PSID→seat opt-in, and for
+ * inbound user messages a single user-initiated RESPONSE reply (no tags,
+ * no proactive sends). Status after a valid signature:
+ * - 200 when every event transaction commits or is a duplicate
+ * - 500 when a DB transaction fails/rolls back (Meta retries; event_key dedupes)
+ * - Send API failures after commit → 200 (logged statically; not retried inline)
  */
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -42,33 +47,38 @@ export async function POST(req: Request) {
   }
 
   const signature = req.headers.get("x-hub-signature-256");
-  const rawBody = await req.text();
+  // Raw bytes — avoid UTF-8/BOM re-decoding skewing the HMAC.
+  const rawBody = Buffer.from(await req.arrayBuffer());
   if (!verifyMetaSignature(rawBody, signature, env.metaAppSecret)) {
     return NextResponse.json({ ok: false, error: "invalid signature" }, { status: 401 });
   }
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawBody) as unknown;
+    parsed = JSON.parse(rawBody.toString("utf8")) as unknown;
   } catch {
-    // Valid signature but unparseable — acknowledge so Meta does not retry forever.
     return NextResponse.json({ ok: true, ignored: "invalid json" });
   }
 
   const events = parsePageMessagingEvents(parsed);
   if (events.length === 0 || !hasDatabase) {
-    return NextResponse.json({ ok: true, claimed: 0, linked: 0, skipped: 0 });
+    return NextResponse.json({ ok: true, claimed: 0, linked: 0, skipped: 0, replied: 0 });
   }
 
   try {
-    const result = await processMessagingEvents(events, { refSecret: env.metaRefSecret });
+    const result = await processMessagingEvents(events, {
+      refSecret: env.metaRefSecret,
+      pageToken: env.metaPageToken,
+      pageIdEnv: env.metaPageId,
+      appBase: env.appUrl || "https://quorum.family",
+      brandName: brand.name,
+    });
+    if (result.txnFailed) {
+      return NextResponse.json({ ok: false, error: "process failed", ...result }, { status: 500 });
+    }
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
-    // Log type only — never dump the body (could contain message text).
-    console.error("[meta webhook] process failed", err instanceof Error ? err.message : "unknown");
-    // Still 200 after a valid signature so Meta does not disable the subscription
-    // on a transient DB blip; events can be retried by Meta if we return 5xx,
-    // but duplicates are handled by event_key.
+    logMeta("process failed", err);
     return NextResponse.json({ ok: false, error: "process failed" }, { status: 500 });
   }
 }

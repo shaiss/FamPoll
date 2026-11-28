@@ -11,12 +11,16 @@ export type RefTokenPayload = {
   nonce: string;
 };
 
-function b64url(buf: Buffer): string {
-  return buf.toString("base64url");
+/**
+ * Meta `ref` only allows alphanumeric plus `-`, `_`, `=`. Fields are hex or
+ * our id alphabet, joined with `-` (no `.`).
+ */
+function hex(buf: Buffer): string {
+  return buf.toString("hex");
 }
 
 function signPayload(memberId: string, exp: number, nonce: string, secret: string): string {
-  return b64url(createHmac("sha256", secret).update(`${TOKEN_PREFIX}.${memberId}.${exp}.${nonce}`).digest());
+  return createHmac("sha256", secret).update(`${TOKEN_PREFIX}|${memberId}|${exp}|${nonce}`).digest("hex");
 }
 
 function timingSafeStringEqual(a: string, b: string): boolean {
@@ -26,9 +30,13 @@ function timingSafeStringEqual(a: string, b: string): boolean {
   return timingSafeEqual(ba, bb);
 }
 
+function isSafeMemberId(id: string): boolean {
+  return /^[0-9a-zA-Z_-]+$/.test(id);
+}
+
 /**
  * Signed, short-lived Messenger `ref` for an m.me opt-in link.
- * Format: `v1.<memberId>.<expUnix>.<nonce>.<hmac>`.
+ * Format: `v1-<memberId>-<expUnix>-<nonceHex>-<hmacHex>` (Meta-safe charset).
  * Secret: `META_REF_SECRET` (server-only).
  */
 export function createMessengerRefToken(
@@ -37,12 +45,14 @@ export function createMessengerRefToken(
   opts?: { ttlMs?: number; now?: number; nonce?: string },
 ): string {
   if (!memberId || !secret) throw new Error("memberId and secret are required");
+  if (!isSafeMemberId(memberId)) throw new Error("memberId has disallowed characters for Meta ref");
   const now = opts?.now ?? Date.now();
   const ttl = opts?.ttlMs ?? DEFAULT_REF_TTL_MS;
   const exp = Math.floor((now + ttl) / 1000);
-  const nonce = opts?.nonce ?? b64url(randomBytes(16));
+  const nonce = opts?.nonce ?? hex(randomBytes(16));
+  if (!/^[0-9a-f]+$/i.test(nonce)) throw new Error("nonce must be hex");
   const sig = signPayload(memberId, exp, nonce, secret);
-  return `${TOKEN_PREFIX}.${memberId}.${exp}.${nonce}.${sig}`;
+  return `${TOKEN_PREFIX}-${memberId}-${exp}-${nonce}-${sig}`;
 }
 
 /**
@@ -56,18 +66,23 @@ export function verifyMessengerRefToken(
   opts?: { now?: number },
 ): RefTokenPayload | null {
   if (!token || !secret) return null;
-  const parts = token.split(".");
+  const parts = token.split("-");
+  // memberId may itself contain `-` in theory; our nanoid alphabet does not.
+  // Fixed shape: v1 / memberId / exp / nonce / sig (sig is 64 hex chars).
   if (parts.length !== 5) return null;
   const [prefix, memberId, expRaw, nonce, sig] = parts;
   if (prefix !== TOKEN_PREFIX || !memberId || !expRaw || !nonce || !sig) return null;
+  if (!isSafeMemberId(memberId)) return null;
   if (!/^[0-9]+$/.test(expRaw)) return null;
+  if (!/^[0-9a-f]+$/i.test(nonce)) return null;
+  if (!/^[0-9a-f]+$/i.test(sig)) return null;
   const exp = Number(expRaw);
   if (!Number.isFinite(exp)) return null;
   const expected = signPayload(memberId, exp, nonce, secret);
-  if (!timingSafeStringEqual(sig, expected)) return null;
+  if (!timingSafeStringEqual(sig.toLowerCase(), expected)) return null;
   const nowSec = Math.floor((opts?.now ?? Date.now()) / 1000);
   if (nowSec > exp) return null;
-  return { memberId, exp, nonce };
+  return { memberId, exp, nonce: nonce.toLowerCase() };
 }
 
 /**

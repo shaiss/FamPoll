@@ -1,6 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { env, hasDatabase, hasMailer } from "@/lib/env";
+import { pruneMetaWebhookEvents } from "@/lib/meta/persist";
+import { logMeta } from "@/lib/meta/log";
 import { runReminderSweep } from "@/lib/reminders";
 
 export const runtime = "nodejs";
@@ -19,6 +21,8 @@ function secretMatches(provided: string, expected: string): boolean {
  * still returns 200, so a secret-less deployment stays green. The secret is
  * passed only as `Authorization: Bearer <secret>` — never in the URL, which
  * would leak it into request/proxy logs.
+ *
+ * Also prunes `meta_webhook_events` older than 30 days (retention).
  */
 export async function GET(req: Request) {
   if (!env.cronSecret || !hasDatabase) {
@@ -28,9 +32,17 @@ export async function GET(req: Request) {
   if (!secretMatches(provided, env.cronSecret)) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+
+  let pruned = 0;
+  try {
+    pruned = await pruneMetaWebhookEvents(30);
+  } catch (err) {
+    logMeta("webhook event prune failed", err);
+  }
+
   if (!hasMailer) {
-    return NextResponse.json({ ok: true, sent: 0, note: "mailer not configured" });
+    return NextResponse.json({ ok: true, sent: 0, pruned, note: "mailer not configured" });
   }
   const result = await runReminderSweep();
-  return NextResponse.json({ ok: true, ...result });
+  return NextResponse.json({ ok: true, ...result, pruned });
 }

@@ -32,15 +32,21 @@ export const env = {
   // Explicit smoke gate for /app/billing/smoke. Must be exactly "1"; unset in
   // production so Marketplace Stripe keys alone cannot expose the smoke UI.
   stripeSmokeEnabled: process.env.STRIPE_SMOKE_ENABLED ?? "",
-  // Meta Messenger Page webhook (no-send scaffold). All optional at boot: unset
-  // → GET verify fails closed (403), POST signature check fails closed (403/401).
+  // Meta Messenger Page webhook + user-initiated RESPONSE replies. All optional
+  // at boot: unset → GET verify fails closed (403), POST signature check fails
+  // closed (403/401); missing META_PAGE_TOKEN skips Send (fail safe).
   // Never commit values — names only in .env.example; set in Vercel by humans.
+  // META_PAGE_TOKEN is server-only (never NEXT_PUBLIC_).
   metaVerifyToken: process.env.META_VERIFY_TOKEN ?? "",
   metaAppSecret: process.env.META_APP_SECRET ?? "",
   /** HMAC secret for short-lived m.me `ref` tokens (PSID→seat opt-in). */
   metaRefSecret: process.env.META_REF_SECRET ?? "",
-  /** Page username or id used when building https://m.me/<handle>?ref=… links. */
+  /** Page username used when building https://m.me/<handle>?ref=… links. */
   metaPageUsername: process.env.META_PAGE_USERNAME ?? "",
+  /** Page id for Graph Send URL (and optional m.me handle fallback). */
+  metaPageId: process.env.META_PAGE_ID ?? "",
+  /** Page access token for user-initiated RESPONSE sends. Server-only. */
+  metaPageToken: process.env.META_PAGE_TOKEN ?? "",
 };
 
 export const hasClerk = Boolean(env.clerkPublishableKey && env.clerkSecretKey);
@@ -74,6 +80,10 @@ export const hasMetaAppSecret = Boolean(env.metaAppSecret);
 export const hasMetaRefSecret = Boolean(env.metaRefSecret);
 /** Page handle for m.me links when META_PAGE_USERNAME is set. */
 export const hasMetaPageUsername = Boolean(env.metaPageUsername);
+/** Graph Send can run when META_PAGE_TOKEN is set (server-only). */
+export const hasMetaPageToken = Boolean(env.metaPageToken);
+/** Page id present for Graph path / m.me. */
+export const hasMetaPageId = Boolean(env.metaPageId);
 
 /** The owner allowlist, normalized. Never returns the raw string. */
 export function feedbackAdminEmails(): string[] {

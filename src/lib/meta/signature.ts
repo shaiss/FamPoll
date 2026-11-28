@@ -6,12 +6,17 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * Fail closed when the header or secret is missing.
  */
 export function verifyMetaSignature(
-  rawBody: string | Buffer,
+  rawBody: string | Buffer | Uint8Array,
   signatureHeader: string | null | undefined,
   appSecret: string | null | undefined,
 ): boolean {
   if (!appSecret || !signatureHeader) return false;
-  const expectedHex = createHmac("sha256", appSecret).update(rawBody).digest("hex");
+  const body = Buffer.isBuffer(rawBody)
+    ? rawBody
+    : rawBody instanceof Uint8Array
+      ? Buffer.from(rawBody)
+      : Buffer.from(rawBody, "utf8");
+  const expectedHex = createHmac("sha256", appSecret).update(body).digest("hex");
   const expected = Buffer.from(`sha256=${expectedHex}`, "utf8");
   const provided = Buffer.from(signatureHeader, "utf8");
   if (expected.length !== provided.length) return false;

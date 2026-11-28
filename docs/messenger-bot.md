@@ -1,29 +1,45 @@
-# Messenger vote bot (no-send scaffold)
+# Messenger vote bot
 
-1:1 Page↔PSID webhook only. **No Send API / Graph API calls** in this scaffold — the app receives Meta webhooks, verifies them, dedupes events, and can record a PSID→seat opt-in. Outbound Messenger messages are intentionally absent until App Review grants `pages_messaging` Advanced Access and a follow-up ships the Send path.
+1:1 Page↔PSID webhook with **user-initiated RESPONSE replies only**. The app verifies Meta webhooks, dedupes events, records PSID→seat opt-in via signed m.me `ref` tokens, and may reply once to an inbound user message (disclosure + optional personal `/p/` button). No message tags, no proactive/bulk sends, no group behavior.
 
 ## Routes
 
-- `GET /api/meta/webhook` — Meta verification handshake. Returns `hub.challenge` as plain text when `hub.mode=subscribe` and `hub.verify_token` matches `META_VERIFY_TOKEN` (timing-safe). Fail closed if the env var is unset → **403**.
-- `POST /api/meta/webhook` — Reads the **raw** body, verifies `X-Hub-Signature-256` (`sha256=<hex>` HMAC-SHA256 with `META_APP_SECRET`) via `crypto.timingSafeEqual` (+ length check). Missing/invalid signature or unset secret → **401/403**, no work. On success, parses `object === "page"` messaging events, inserts into `meta_webhook_events` (`ON CONFLICT DO NOTHING` on `event_key`), and may link a seat when an opt-in/postback/referral carries a valid `ref`.
+- `GET /api/meta/webhook` — Meta verification handshake. Returns `hub.challenge` as plain text when `hub.mode=subscribe` and `hub.verify_token` matches `META_VERIFY_TOKEN` (timing-safe). Fail closed if unset → **403**.
+- `POST /api/meta/webhook` — Verifies `X-Hub-Signature-256` against the **raw body bytes** and `META_APP_SECRET`. Missing/invalid signature or unset secret → **401/403**, no work.
 
-Node runtime only (`runtime = "nodejs"`).
+### Status codes after a valid signature
+
+| Outcome | Status |
+|---------|--------|
+| Event transaction commits, or event is a duplicate (`event_key` already claimed) | **200** |
+| DB transaction fails / rolls back | **500** (Meta retries; `event_key` dedupe keeps retries safe) |
+| Send API failure **after** a successful commit | **200** (logged with a static string; send is **not** retried inline) |
+
+## Inbound processing
+
+1. Parse `object === "page"` messaging events (skip echoes, Page-self, delivery/read, events with no reliable key).
+2. Per event, **one DB transaction**: claim `meta_webhook_events` → optional seat link on optin/postback/referral `ref` → for `message` events, mark `outbound_at` when a reply is committed.
+3. After commit, call Graph Send with `messaging_type: RESPONSE` to that event’s sender PSID only (24h window — always a reply to inbound). Missing `META_PAGE_TOKEN` → skip send (fail safe).
+
+### Reply content
+
+- Always: short bot disclosure (`I'm the {brand} bot.`).
+- If PSID is linked to a live named seat with a personal link: URL button to `https://quorum.family/p/<token>` (that seat only).
+- If not linked: ask them to get their personal link from their organizer — never guess a seat, no public name picker.
 
 ## Tables
 
-- `meta_webhook_events` — idempotency: `event_key` (message `mid`, or hash of psid+timestamp+kind), `page_id`, `psid`, `kind`, `received_at`. No message text.
+- `meta_webhook_events` — idempotency: `event_key` (message `mid`, or hash of **page_id+psid+timestamp+kind**), `page_id`, `psid`, `kind`, `received_at`, `outbound_at`. No message text. Rows older than **30 days** are pruned on `GET /api/tick`.
 - `messenger_links` — PSID→seat (`members.id` FK), `page_id`, one-time `ref_nonce`, unique on `(psid, page_id)`, `(member_id, page_id)`, and `ref_nonce`.
 
 ## Opt-in `ref` tokens
 
-Helpers in `src/lib/meta/ref-token.ts`:
+Meta-safe charset (alphanumeric + `-` / `_` / `=` only): `v1-<memberId>-<exp>-<nonceHex>-<hmacHex>`.
 
-- `createMessengerRefToken` / `verifyMessengerRefToken` — HMAC over seat id + expiry + nonce with `META_REF_SECRET`.
-- `buildMessengerOptInUrl` — `https://m.me/<META_PAGE_USERNAME>?ref=<token>`.
+- `createMessengerRefToken` / `verifyMessengerRefToken` / `buildMessengerOptInUrl`
+- Mint example: `buildMessengerOptInUrl({ pageHandle: process.env.META_PAGE_USERNAME!, memberId, secret: process.env.META_REF_SECRET! })`
 
-Expired, forged, or replayed (same nonce) tokens are rejected. Organizer “copy m.me link” UI is deferred; mint via the helper when needed.
-
-## Env (names only — set in Vercel)
+## Env (names only — set in Vercel by humans)
 
 | Name | Role |
 |------|------|
@@ -31,9 +47,12 @@ Expired, forged, or replayed (same nonce) tokens are rejected. Organizer “copy
 | `META_APP_SECRET` | `X-Hub-Signature-256` |
 | `META_REF_SECRET` | Signed m.me `ref` tokens |
 | `META_PAGE_USERNAME` | Page handle for m.me URLs |
+| `META_PAGE_ID` | Page id for Graph Send path |
+| `META_PAGE_TOKEN` | Page access token for RESPONSE sends (**server-only**, never `NEXT_PUBLIC_`) |
 
 ## What this is not
 
 - No group Messenger bots (unsupported on consumer Send API).
-- No casting binding votes inside Messenger yet — Quorum ballot remains source of truth.
-- No outbound DMs from this PR.
+- No casting binding votes inside Messenger — Quorum ballot remains source of truth.
+- No message tags, marketing blasts, or proactive outreach.
+- No in-app “Connect Facebook Page” flow — Page subscription + token are configured by the owner in App Dashboard / Graph API Explorer.

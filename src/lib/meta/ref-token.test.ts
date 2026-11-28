@@ -10,37 +10,39 @@ const SECRET = "meta-ref-secret-for-tests";
 const NOW = Date.parse("2026-11-28T12:00:00Z");
 
 describe("messenger ref tokens", () => {
-  it("round-trips a valid token", () => {
-    const token = createMessengerRefToken("seat_abc", SECRET, { now: NOW, nonce: "n1" });
+  it("round-trips a valid Meta-safe token", () => {
+    const token = createMessengerRefToken("seatabc", SECRET, { now: NOW, nonce: "aabbccdd" });
+    assert.match(token, /^[0-9A-Za-z_=-]+$/);
+    assert.ok(!token.includes("."));
     const payload = verifyMessengerRefToken(token, SECRET, { now: NOW });
     assert.ok(payload);
-    assert.equal(payload.memberId, "seat_abc");
-    assert.equal(payload.nonce, "n1");
+    assert.equal(payload.memberId, "seatabc");
+    assert.equal(payload.nonce, "aabbccdd");
     assert.ok(payload.exp > Math.floor(NOW / 1000));
   });
 
   it("rejects an expired token", () => {
-    const token = createMessengerRefToken("seat_abc", SECRET, {
+    const token = createMessengerRefToken("seatabc", SECRET, {
       now: NOW,
       ttlMs: 60_000,
-      nonce: "n2",
+      nonce: "aabb0002",
     });
     const later = NOW + 120_000;
     assert.equal(verifyMessengerRefToken(token, SECRET, { now: later }), null);
   });
 
   it("rejects a tampered token", () => {
-    const token = createMessengerRefToken("seat_abc", SECRET, { now: NOW, nonce: "n3" });
-    const parts = token.split(".");
-    parts[1] = "seat_other";
-    assert.equal(verifyMessengerRefToken(parts.join("."), SECRET, { now: NOW }), null);
-    parts[1] = "seat_abc";
-    parts[4] = parts[4]!.replace(/.$/, parts[4]!.endsWith("a") ? "b" : "a");
-    assert.equal(verifyMessengerRefToken(parts.join("."), SECRET, { now: NOW }), null);
+    const token = createMessengerRefToken("seatabc", SECRET, { now: NOW, nonce: "aabb0003" });
+    const parts = token.split("-");
+    parts[1] = "seatother";
+    assert.equal(verifyMessengerRefToken(parts.join("-"), SECRET, { now: NOW }), null);
+    parts[1] = "seatabc";
+    parts[4] = parts[4]!.replace(/0/g, "1");
+    assert.equal(verifyMessengerRefToken(parts.join("-"), SECRET, { now: NOW }), null);
   });
 
   it("rejects missing secret or empty token", () => {
-    const token = createMessengerRefToken("seat_abc", SECRET, { now: NOW, nonce: "n4" });
+    const token = createMessengerRefToken("seatabc", SECRET, { now: NOW, nonce: "aabb0004" });
     assert.equal(verifyMessengerRefToken(token, "", { now: NOW }), null);
     assert.equal(verifyMessengerRefToken(token, null, { now: NOW }), null);
     assert.equal(verifyMessengerRefToken("", SECRET, { now: NOW }), null);
@@ -50,7 +52,7 @@ describe("messenger ref tokens", () => {
   it("builds an m.me URL with the signed ref", () => {
     const { url, token, exp } = buildMessengerOptInUrl({
       pageHandle: "QuorumFamily",
-      memberId: "seat_xyz",
+      memberId: "seatxyz",
       secret: SECRET,
       now: NOW,
     });

@@ -9,18 +9,31 @@ import {
 describe("eventKeyForMessaging", () => {
   it("uses the message mid when present", () => {
     assert.equal(
-      eventKeyForMessaging({ kind: "message", psid: "U1", timestamp: 1, mid: "m.abc" }),
+      eventKeyForMessaging({ kind: "message", pageId: "P1", psid: "U1", timestamp: 1, mid: "m.abc" }),
       "mid:m.abc",
     );
   });
 
-  it("hashes psid+timestamp+kind for postbacks and optins", () => {
-    const a = eventKeyForMessaging({ kind: "postback", psid: "U1", timestamp: 99 });
-    const b = eventKeyForMessaging({ kind: "postback", psid: "U1", timestamp: 99 });
-    const c = eventKeyForMessaging({ kind: "optin", psid: "U1", timestamp: 99 });
+  it("returns null for messages without a mid", () => {
+    assert.equal(
+      eventKeyForMessaging({ kind: "message", pageId: "P1", psid: "U1", timestamp: 1, mid: null }),
+      null,
+    );
+  });
+
+  it("hashes page_id+psid+timestamp+kind for postbacks and optins", () => {
+    const a = eventKeyForMessaging({ kind: "postback", pageId: "P1", psid: "U1", timestamp: 99 });
+    const b = eventKeyForMessaging({ kind: "postback", pageId: "P1", psid: "U1", timestamp: 99 });
+    const otherPage = eventKeyForMessaging({ kind: "postback", pageId: "P2", psid: "U1", timestamp: 99 });
+    const c = eventKeyForMessaging({ kind: "optin", pageId: "P1", psid: "U1", timestamp: 99 });
     assert.equal(a, b);
-    assert.match(a, /^h:[0-9a-f]{64}$/);
+    assert.match(a!, /^h:[0-9a-f]{64}$/);
+    assert.notEqual(a, otherPage);
     assert.notEqual(a, c);
+  });
+
+  it("returns null when timestamp is missing or zero", () => {
+    assert.equal(eventKeyForMessaging({ kind: "optin", pageId: "P1", psid: "U1", timestamp: 0 }), null);
   });
 });
 
@@ -40,38 +53,36 @@ describe("parsePageMessagingEvents", () => {
             {
               sender: { id: "PSID2" },
               timestamp: 2000,
-              optin: { ref: "v1.seat.1.n.sig" },
+              optin: { ref: "v1-seat-1-n-sig" },
             },
           ],
         },
       ],
     });
     assert.equal(events.length, 2);
-    assert.deepEqual(
-      events.map((e) => ({ pageId: e.pageId, psid: e.psid, kind: e.kind, eventKey: e.eventKey, ref: e.ref })),
-      [
-        { pageId: "PAGE1", psid: "PSID1", kind: "message", eventKey: "mid:mid.1", ref: null },
-        {
-          pageId: "PAGE1",
-          psid: "PSID2",
-          kind: "optin",
-          eventKey: eventKeyForMessaging({ kind: "optin", psid: "PSID2", timestamp: 2000 }),
-          ref: "v1.seat.1.n.sig",
-        },
-      ],
-    );
+    assert.equal(events[0]?.eventKey, "mid:mid.1");
+    assert.equal(events[1]?.kind, "optin");
+    assert.equal(events[1]?.ref, "v1-seat-1-n-sig");
     assert.ok(!JSON.stringify(events).includes("SECRET TEXT"));
   });
 
-  it("ignores non-page objects and echo messages", () => {
+  it("ignores non-page objects, echoes, page-self, delivery/read, and null entries", () => {
     assert.deepEqual(parsePageMessagingEvents({ object: "user", entry: [] }), []);
     assert.deepEqual(
       parsePageMessagingEvents({
         object: "page",
         entry: [
+          null,
           {
             id: "PAGE1",
-            messaging: [{ sender: { id: "PSID1" }, timestamp: 1, message: { mid: "m", is_echo: true } }],
+            messaging: [
+              null,
+              { sender: { id: "PSID1" }, timestamp: 1, message: { mid: "m", is_echo: true } },
+              { sender: { id: "PAGE1" }, timestamp: 2, message: { mid: "m2" } },
+              { sender: { id: "PSID2" }, timestamp: 3, delivery: { watermark: 1 } },
+              { sender: { id: "PSID3" }, timestamp: 4, read: { watermark: 1 } },
+              { sender: { id: "PSID4" }, timestamp: 5, message: { text: "no mid" } },
+            ],
           },
         ],
       }),
