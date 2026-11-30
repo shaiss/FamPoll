@@ -257,23 +257,26 @@ export async function settleDueRounds(familyId: string, now = new Date()): Promi
     const due = isPastDeadline(round.closesAt, now);
     try {
       let openedRound: Round | undefined;
+      let closedThisRound = false;
       await db.transaction(async (tx) => {
         const fresh = await lockOpenRound(tx, round.id);
         if (!fresh) return;
         if (due) {
           const result = await closeRoundAndAdvance(tx, fresh.id, "deadline", now);
           if (result) {
-            closed++;
+            closedThisRound = true;
             openedRound = result.openedRound;
           }
           return;
         }
         const early = await maybeCloseEarly(tx, fresh, familyId, now);
         if (early.result) {
-          closed++;
+          closedThisRound = true;
           openedRound = early.openedRound;
         }
       });
+      // Count only after the transaction commits — a failed commit must not inflate `closed`.
+      if (closedThisRound) closed++;
       if (openedRound) openedForReminder.push(openedRound);
     } catch (err) {
       console.error("[settle] round settle failed", err);
