@@ -2,6 +2,7 @@ import Link from "next/link";
 import { UserButton } from "@clerk/nextjs";
 import { CopyButton } from "@/components/copy-button";
 import { GroupSwitcher } from "@/components/group-switcher";
+import { MessengerOptIn } from "@/components/messenger-opt-in";
 import { ShareButton } from "@/components/share-button";
 import { Avatar, Button, Card, Field, inputClass, Pill, SectionLabel, Screen, TopBar } from "@/components/ui";
 import { addExistingUserToGroup, addProxyMember, deleteFamily, demoteOrganizer, leaveFamily, makeOrganizer, reassignProxy, removeGuests, removeMember, renameMember, removeProxyMember, renameFamily, rotateInviteCode, setGuest, setVotePrivacy } from "@/lib/actions/family";
@@ -196,6 +197,7 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
                       {t.familyRotatePersonalLink}
                     </Button>
                   </form>
+                  <MessengerOptIn familyId={family.id} memberId={m.id} />
                 </div>
               </details>
             ) : null}

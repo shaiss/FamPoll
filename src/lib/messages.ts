@@ -679,6 +679,14 @@ export type Messages = {
   familyPersonalLinkShareText: string;
   familyRotatePersonalLink: string;
   familyRevokePersonalLink: string;
+  familyMessengerOptInExplain: string;
+  familyMessengerOptInMint: string;
+  familyMessengerOptInRefresh: string;
+  familyMessengerOptInPending: string;
+  familyMessengerOptInExpiresPrefix: string;
+  errFamMessengerOptInUnavailable: string;
+  errFamMessengerOptInForbidden: string;
+  errFamMessengerOptInNotFound: string;
   familyroleLinkSeat: string;
   seatVotingAs: string;
   seatNotYou: string;
@@ -1377,6 +1385,14 @@ const en: Messages = {
   familyPersonalLinkShareText: "This link is just for {name}.",
   familyRotatePersonalLink: "Make a new link (old one stops working)",
   familyRevokePersonalLink: "Remove seat",
+  familyMessengerOptInExplain: "This Messenger link connects this seat’s Messenger to the group. It expires soon — send it only to that person.",
+  familyMessengerOptInMint: "Make a Messenger link",
+  familyMessengerOptInRefresh: "Make a new Messenger link",
+  familyMessengerOptInPending: "Making link…",
+  familyMessengerOptInExpiresPrefix: "Expires",
+  errFamMessengerOptInUnavailable: "Messenger opt-in links aren’t available on this deployment yet.",
+  errFamMessengerOptInForbidden: "Only an organizer can make a Messenger link.",
+  errFamMessengerOptInNotFound: "That seat isn’t available for a Messenger link.",
   familyroleLinkSeat: "votes by link",
   seatVotingAs: "Voting as {name}.",
   seatNotYou: "Not you?",
@@ -2074,6 +2090,14 @@ const es: Messages = {
   familyPersonalLinkShareText: "Este enlace es solo para {name}.",
   familyRotatePersonalLink: "Crear un enlace nuevo (el anterior deja de funcionar)",
   familyRevokePersonalLink: "Quitar lugar",
+  familyMessengerOptInExplain: "Este enlace de Messenger conecta el Messenger de este lugar al grupo. Caduca pronto — envíalo solo a esa persona.",
+  familyMessengerOptInMint: "Crear enlace de Messenger",
+  familyMessengerOptInRefresh: "Crear un enlace de Messenger nuevo",
+  familyMessengerOptInPending: "Creando enlace…",
+  familyMessengerOptInExpiresPrefix: "Caduca",
+  errFamMessengerOptInUnavailable: "Los enlaces de Messenger aún no están disponibles en este despliegue.",
+  errFamMessengerOptInForbidden: "Solo un organizador puede crear un enlace de Messenger.",
+  errFamMessengerOptInNotFound: "Ese lugar no está disponible para un enlace de Messenger.",
   familyroleLinkSeat: "vota por enlace",
   seatVotingAs: "Votas como {name}.",
   seatNotYou: "¿No eres tú?",
@@ -2771,6 +2795,14 @@ const ptBR: Messages = {
   familyPersonalLinkShareText: "Este link é só para {name}.",
   familyRotatePersonalLink: "Criar um link novo (o antigo para de funcionar)",
   familyRevokePersonalLink: "Remover lugar",
+  familyMessengerOptInExplain: "Este link do Messenger conecta o Messenger deste lugar ao grupo. Expira em breve — envie só para essa pessoa.",
+  familyMessengerOptInMint: "Criar link do Messenger",
+  familyMessengerOptInRefresh: "Criar um link novo do Messenger",
+  familyMessengerOptInPending: "Criando link…",
+  familyMessengerOptInExpiresPrefix: "Expira",
+  errFamMessengerOptInUnavailable: "Links de opt-in do Messenger ainda não estão disponíveis neste deploy.",
+  errFamMessengerOptInForbidden: "Só um organizador pode criar um link do Messenger.",
+  errFamMessengerOptInNotFound: "Esse lugar não está disponível para um link do Messenger.",
   familyroleLinkSeat: "vota por link",
   seatVotingAs: "Votando como {name}.",
   seatNotYou: "Não é você?",

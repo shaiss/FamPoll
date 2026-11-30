@@ -37,8 +37,9 @@
 
 Meta-safe charset (alphanumeric + `-` / `_` / `=` only): `v1-<memberId>-<exp>-<nonceHex>-<hmacHex>`.
 
-- `createMessengerRefToken` / `verifyMessengerRefToken` / `buildMessengerOptInUrl`
-- Mint example: `buildMessengerOptInUrl({ pageHandle: process.env.META_PAGE_USERNAME!, memberId, secret: process.env.META_REF_SECRET! })`
+- `createMessengerRefToken` / `verifyMessengerRefToken` / `buildMessengerOptInUrl` / `mintMessengerOptInLink`
+- Organizers mint per named (link) seat from the People roster (`mintMessengerOptIn` server action). Default TTL 30 minutes. Fail closed when `META_REF_SECRET` or `META_PAGE_USERNAME` is unset (Preview has neither).
+- REPL mint (ops only): `buildMessengerOptInUrl({ pageHandle: process.env.META_PAGE_USERNAME!, memberId, secret: process.env.META_REF_SECRET! })`
 
 ## Env (names only — set in Vercel by humans)
 
