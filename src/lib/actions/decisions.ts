@@ -16,6 +16,8 @@ import { clipTitle, dateRangeTitle } from "../format";
 import { getLocale, getMessages } from "@/lib/locale-server";
 import { type Locale } from "../locale";
 import { interpolate, type Messages } from "@/lib/messages";
+import { maybeRemindOnRoundCreate } from "../reminders";
+import type { Round } from "../db/schema";
 
 const planSchema = z.enum(["quick", "shortlist_final", "ideas_shortlist_final"]);
 const formatSchema = z.enum(["text", "long_text", "date"]);
@@ -159,6 +161,8 @@ export async function createDecision(formData: FormData) {
 
   const db = getDb();
   const decisionId = newId();
+  let openedRound: Round | null = null;
+  const openedAt = new Date();
   await db.transaction(async (tx) => {
     // Lock the event so concurrent creates can't read the same sibling count and collide on position.
     await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, event.id)).for("update");
@@ -167,10 +171,10 @@ export async function createDecision(formData: FormData) {
       .insert(schema.decisions)
       .values({ id: decisionId, eventId: event.id, title, position: siblings.length + 1, plan, format, voteType, picks, anonymous, roundHours, anyoneCanAddOptions, setsEventDates, rankedFinal, eligibilityScope, createdByMemberId: member.id })
       .returning();
-    const round = await openRound(tx, decision, roundSequence(plan)[0], 1, new Date(), undefined, firstClosesAt);
+    openedRound = await openRound(tx, decision, roundSequence(plan)[0], 1, openedAt, undefined, firstClosesAt);
     if (optionRows.length) {
       // An anonymous question's own options are anonymous too, or the bylines would name the asker.
-      await tx.insert(schema.options).values(optionRows.map((o) => ({ id: newId(), decisionId, title: o.title, startsOn: o.startsOn, endsOn: o.endsOn, addedByMemberId: member.id, anonymous, addedInRoundId: round.id })));
+      await tx.insert(schema.options).values(optionRows.map((o) => ({ id: newId(), decisionId, title: o.title, startsOn: o.startsOn, endsOn: o.endsOn, addedByMemberId: member.id, anonymous, addedInRoundId: openedRound!.id })));
     }
     const rounds = planRoundCount(plan);
     await logActivity(tx, {
@@ -182,6 +186,7 @@ export async function createDecision(formData: FormData) {
       actorMemberId: anonymous ? null : member.id,
     });
   });
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidatePath(`/app/events/${event.id}`);
   redirect(`/app/decisions/${decisionId}`);
 }
@@ -198,6 +203,8 @@ export async function duplicateDecision(formData: FormData) {
   if (decision.event.status !== "planning") fail(`/app/events/${decision.eventId}`, t.errDecEventClosedAddDecisions);
   const db = getDb();
   const newDecisionId = newId();
+  let openedRound: Round | null = null;
+  const openedAt = new Date();
   await db.transaction(async (tx) => {
     // Lock the event so concurrent creates can't read the same sibling count and collide on position.
     await tx.select({ id: schema.events.id }).from(schema.events).where(eq(schema.events.id, decision.eventId)).for("update");
@@ -225,7 +232,7 @@ export async function duplicateDecision(formData: FormData) {
         createdByMemberId: member.id,
       })
       .returning();
-    const round = await openRound(tx, copy, roundSequence(decision.plan)[0], 1, new Date());
+    openedRound = await openRound(tx, copy, roundSequence(decision.plan)[0], 1, openedAt);
     if (options.length) {
       await tx.insert(schema.options).values(
         options.map((o) => ({
@@ -237,7 +244,7 @@ export async function duplicateDecision(formData: FormData) {
           endsOn: o.endsOn,
           addedByMemberId: member.id,
           anonymous: o.anonymous,
-          addedInRoundId: round.id,
+          addedInRoundId: openedRound!.id,
         })),
       );
     }
@@ -249,6 +256,7 @@ export async function duplicateDecision(formData: FormData) {
       actorMemberId: decision.anonymous ? null : member.id,
     });
   });
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidatePath(`/app/events/${decision.eventId}`);
   redirect(`/app/decisions/${newDecisionId}`);
 }
@@ -367,6 +375,7 @@ export async function castVote(formData: FormData) {
 
   const now = new Date();
   let problem: string | null = null;
+  let openedRound: Round | undefined;
   await db.transaction(async (tx) => {
     const fresh = await lockOpenRound(tx, roundId);
     if (!fresh || isPastDeadline(fresh.closesAt, now)) return void (problem = t.errDecRoundJustClosed);
@@ -388,9 +397,11 @@ export async function castVote(formData: FormData) {
       const me = seats.find((s) => s.userId === voter.user.id);
       await logActivity(tx, { eventId: decision.eventId, decisionId: decision.id, kind: "proxy_vote", message: interpolate(t.errDecLogProxyVoted, { voter: me?.displayName ?? voter.user.name, seat: seat.displayName }), actorMemberId: me?.id ?? null });
     }
-    await maybeCloseEarly(tx, fresh, family.id, now);
+    const early = await maybeCloseEarly(tx, fresh, family.id, now);
+    openedRound = early.openedRound;
   });
   if (problem) fail(back, problem);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidateDecision(decision.id, decision.eventId);
   redirect(back);
 }
@@ -418,13 +429,18 @@ export async function closeRoundNow(formData: FormData) {
   const back = `/app/decisions/${decisionId}`;
   if (decision.status !== "open") fail(back, t.errDecAlreadySettled);
   const db = getDb();
+  const now = new Date();
   let closed = false;
+  let openedRound: Round | undefined;
   await db.transaction(async (tx) => {
     const open = await tx.query.rounds.findFirst({ where: and(eq(schema.rounds.decisionId, decision.id), eq(schema.rounds.status, "open")) });
     if (!open) return;
-    closed = (await closeRoundAndAdvance(tx, open.id, "organizer", new Date())) !== null;
+    const result = await closeRoundAndAdvance(tx, open.id, "organizer", now);
+    closed = result !== null;
+    openedRound = result?.openedRound;
   });
   if (!closed) fail(back, t.errDecNoRoundOpen);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidateDecision(decision.id, decision.eventId);
   redirect(back);
 }
@@ -455,13 +471,28 @@ export async function extendRound(formData: FormData) {
 /**
  * Organizer only: opt this decision's open rounds into (or out of) email
  * reminders. It only ever emails the organizer, and only when a mail provider
- * is configured; without one the toggle is stored but nothing is sent.
+ * is configured; without one the toggle is stored but nothing is sent. Turning
+ * reminders on also runs the creation-time path for an already-open short
+ * round (new decisions default the flag off, so create alone would miss them).
  */
 export async function setDecisionReminder(formData: FormData) {
   const decisionId = z.string().parse(formData.get("decisionId"));
   const { decision } = await requireOrganizer(decisionId);
   const remind = formData.get("remind") === "1";
-  await getDb().update(schema.decisions).set({ remindOrganizer: remind }).where(eq(schema.decisions.id, decision.id));
+  const db = getDb();
+  await db.update(schema.decisions).set({ remindOrganizer: remind }).where(eq(schema.decisions.id, decision.id));
+  if (remind) {
+    // Lookup + send are best-effort; a failure must not skip revalidate/redirect
+    // after the flag is already committed.
+    try {
+      const open = await db.query.rounds.findFirst({
+        where: and(eq(schema.rounds.decisionId, decision.id), eq(schema.rounds.status, "open")),
+      });
+      if (open) await maybeRemindOnRoundCreate(open, new Date());
+    } catch (err) {
+      console.error("[reminders] opt-in creation-time send failed", err);
+    }
+  }
   revalidateDecision(decision.id, decision.eventId);
   redirect(`/app/decisions/${decisionId}`);
 }
@@ -554,6 +585,7 @@ export async function tiebreak(formData: FormData) {
   const db = getDb();
   const now = new Date();
   let problem: string | null = null;
+  let openedRound: Round | null = null;
   await db.transaction(async (tx) => {
     const [last] = await tx.select().from(schema.rounds).where(eq(schema.rounds.decisionId, decision.id)).orderBy(desc(schema.rounds.number)).limit(1).for("update");
     if (!last || last.status !== "closed" || !last.tied) return void (problem = t.errDecNoTieToBreak);
@@ -568,7 +600,7 @@ export async function tiebreak(formData: FormData) {
       : resolveFinal(tally(alive.map((o) => o.id), votes.filter((v): v is typeof v & { optionId: string } => v.optionId !== null)));
     if (result.tiedIds.length < 2) return void (problem = t.errDecNoTieToBreak);
     await tx.update(schema.rounds).set({ tied: false }).where(eq(schema.rounds.id, last.id));
-    await openRound(tx, decision, "final", last.number + 1, now, { optionIds: result.tiedIds, stampRoundId: last.id });
+    openedRound = await openRound(tx, decision, "final", last.number + 1, now, { optionIds: result.tiedIds, stampRoundId: last.id });
     await logActivity(tx, {
       eventId: decision.eventId,
       decisionId: decision.id,
@@ -578,6 +610,7 @@ export async function tiebreak(formData: FormData) {
     });
   });
   if (problem) fail(back, problem);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidateDecision(decision.id, decision.eventId);
   redirect(back);
 }

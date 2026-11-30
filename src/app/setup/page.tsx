@@ -36,7 +36,7 @@ const STEPS: { key: keyof ReturnType<typeof setupStatus>; label: string; how: st
   {
     key: "reminderCron",
     label: "CRON_SECRET",
-    how: "Required for scheduled cleanup. A daily Vercel cron (08:00 UTC) calls /api/tick with Authorization: Bearer … to prune Messenger delivery records and send due organizer reminders. An external pinger is optional.",
+    how: "Required for scheduled cleanup. A daily Vercel cron (08:00 UTC) calls /api/tick with Authorization: Bearer … to prune Messenger delivery records and send due organizer reminders. An external pinger is optional. Automatic reminders run once a day; short rounds get their reminder when created.",
   },
   {
     key: "fampollApiKey",

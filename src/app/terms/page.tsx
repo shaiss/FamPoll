@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LegalFooter } from "@/components/legal-footer";
 import { Wordmark } from "@/components/wordmark";
 import { brand } from "@/lib/brand";
-import { LEGAL_CONTACT_EMAIL, LEGAL_LAST_UPDATED } from "@/lib/legal";
+import { LEGAL_CONTACT_EMAIL, LEGAL_TERMS_UPDATED } from "@/lib/legal";
 
 export const dynamic = "force-static";
 
@@ -100,7 +100,7 @@ export default function TermsPage() {
         .
       </p>
 
-      <p className="mt-8 text-xs text-ink-3">Last updated: {LEGAL_LAST_UPDATED}</p>
+      <p className="mt-8 text-xs text-ink-3">Last updated: {LEGAL_TERMS_UPDATED}</p>
 
       <div className="mt-8 flex flex-col gap-3 border-t border-line pt-6">
         <Link href="/" className="text-sm font-semibold text-ink-2 underline-offset-2 hover:underline">

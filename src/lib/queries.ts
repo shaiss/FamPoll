@@ -421,6 +421,49 @@ export type ReminderTarget = {
   organizers: { email: string; name: string }[];
 };
 
+async function buildReminderTarget(
+  round: typeof schema.rounds.$inferSelect,
+  decision: typeof schema.decisions.$inferSelect,
+  event: typeof schema.events.$inferSelect,
+  namedSeatsEnabled: boolean,
+): Promise<ReminderTarget | null> {
+  const db = getDb();
+  const [members, votes, orgRows] = await Promise.all([
+    familyMembers(event.familyId),
+    db.select({ memberId: schema.votes.memberId }).from(schema.votes).where(eq(schema.votes.roundId, round.id)),
+    db
+      .select({ email: schema.users.email, name: schema.users.name })
+      .from(schema.members)
+      .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
+      .where(and(eq(schema.members.familyId, event.familyId), eq(schema.members.role, "organizer"))),
+  ]);
+  const voted = seatsVoted(votes);
+  const pending = seatsInScope(members, decision.eligibilityScope).filter((m) => !voted.has(m.id));
+  const pendingVoters = pending.map((m) => ({
+    displayName: m.displayName,
+    // Reminder email is organizer-only; keep stored /p/ tokens for live link seats.
+    personalLinkToken: storedPersonalLinkToken(m.personalLinkToken, {
+      includePersonalLinks: true,
+      namedSeatsEnabled,
+      isLiveLinkSeat: isLinkSeat(m),
+    }),
+  }));
+  const pendingNames = pendingVoters.map((p) => p.displayName);
+  const organizers = orgRows.filter((o): o is { email: string; name: string } => Boolean(o.email));
+  if (pendingNames.length === 0 || organizers.length === 0) return null;
+  return {
+    roundId: round.id,
+    decisionId: decision.id,
+    eventId: event.id,
+    decisionTitle: decision.title,
+    eventTitle: event.title,
+    closesAt: round.closesAt,
+    pendingNames,
+    pendingVoters,
+    organizers,
+  };
+}
+
 /**
  * Open voting rounds closing within the window that opted into organizer
  * reminders and still have someone to vote — with the pending names and the
@@ -450,33 +493,39 @@ export async function roundsDueForReminder(now: Date, windowHours = 24): Promise
     );
   const out: ReminderTarget[] = [];
   for (const { round, decision, event, namedSeatsEnabled } of rows) {
-    const [members, votes, orgRows] = await Promise.all([
-      familyMembers(event.familyId),
-      db.select({ memberId: schema.votes.memberId }).from(schema.votes).where(eq(schema.votes.roundId, round.id)),
-      db
-        .select({ email: schema.users.email, name: schema.users.name })
-        .from(schema.members)
-        .innerJoin(schema.users, eq(schema.users.id, schema.members.userId))
-        .where(and(eq(schema.members.familyId, event.familyId), eq(schema.members.role, "organizer"))),
-    ]);
-    const voted = seatsVoted(votes);
-    const pending = seatsInScope(members, decision.eligibilityScope).filter((m) => !voted.has(m.id));
-    const pendingVoters = pending.map((m) => ({
-      displayName: m.displayName,
-      // Reminder email is organizer-only; keep stored /p/ tokens for live link seats.
-      personalLinkToken: storedPersonalLinkToken(m.personalLinkToken, {
-        includePersonalLinks: true,
-        namedSeatsEnabled,
-        isLiveLinkSeat: isLinkSeat(m),
-      }),
-    }));
-    const pendingNames = pendingVoters.map((p) => p.displayName);
-    const organizers = orgRows.filter((o): o is { email: string; name: string } => Boolean(o.email));
-    if (pendingNames.length > 0 && organizers.length > 0) {
-      out.push({ roundId: round.id, decisionId: decision.id, eventId: event.id, decisionTitle: decision.title, eventTitle: event.title, closesAt: round.closesAt, pendingNames, pendingVoters, organizers });
-    }
+    const target = await buildReminderTarget(round, decision, event, namedSeatsEnabled);
+    if (target) out.push(target);
   }
   return out;
+}
+
+/**
+ * One open, opted-in round that still has pending voters — used by the
+ * creation-time reminder path (no 24h window; the caller already checked the
+ * next daily tick). Null when the round is ineligible or nobody is left to email.
+ */
+export async function reminderTargetByRoundId(roundId: string, now: Date): Promise<ReminderTarget | null> {
+  const db = getDb();
+  const [row] = await db
+    .select({ round: schema.rounds, decision: schema.decisions, event: schema.events, namedSeatsEnabled: schema.families.namedSeatsEnabled })
+    .from(schema.rounds)
+    .innerJoin(schema.decisions, eq(schema.decisions.id, schema.rounds.decisionId))
+    .innerJoin(schema.events, eq(schema.events.id, schema.decisions.eventId))
+    .innerJoin(schema.families, eq(schema.families.id, schema.events.familyId))
+    .where(
+      and(
+        eq(schema.rounds.id, roundId),
+        eq(schema.rounds.status, "open"),
+        isNull(schema.rounds.reminderSentAt),
+        ne(schema.rounds.kind, "ideas"),
+        eq(schema.decisions.status, "open"),
+        eq(schema.decisions.remindOrganizer, true),
+        eq(schema.events.status, "planning"),
+        gt(schema.rounds.closesAt, now),
+      ),
+    );
+  if (!row) return null;
+  return buildReminderTarget(row.round, row.decision, row.event, row.namedSeatsEnabled);
 }
 
 export const familyByCode = cache(async function familyByCode(code: string) {

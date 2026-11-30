@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { Button, Icon, LinkButton } from "@/components/ui";
 import { InAppBrowserNotice } from "@/components/in-app-browser-notice";
 import { LegalFooter } from "@/components/legal-footer";
+import { NoPasswordsNote } from "@/components/no-passwords-note";
 import { Wordmark } from "@/components/wordmark";
 import { getLocale } from "@/lib/locale-server";
 import { messages } from "@/lib/messages";
@@ -44,7 +45,7 @@ export default async function Landing() {
             <SignInButton mode="modal">
               <Button>{t.continueCta}</Button>
             </SignInButton>
-            <p className="text-center text-xs text-ink-3">{t.noPasswords}</p>
+            <NoPasswordsNote text={t.noPasswords} linkLabel={t.privacyLink} className="text-center text-xs text-ink-3" />
           </>
         ) : (
           <>

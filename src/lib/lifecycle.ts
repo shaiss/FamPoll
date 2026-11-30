@@ -25,6 +25,7 @@ import type { Decision, Round } from "./db/schema";
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 export type CloseReason = "deadline" | "everyone_voted" | "organizer" | "no_quorum";
+export type CloseAdvanceResult = { step: NextStep; openedRound?: Round };
 
 export async function logActivity(
   tx: Tx | Db,
@@ -93,9 +94,11 @@ export async function openRound(
 /**
  * Closes a round and applies what follows: eliminate, advance, decide, or tie.
  * Takes the round id and locks it itself, so it is safe from any caller.
- * Returns null when the round was already closed by someone else.
+ * Returns null when the round was already closed by someone else. When the
+ * next stage opens, `openedRound` is set so the caller can fire a creation-time
+ * reminder after the transaction commits.
  */
-export async function closeRoundAndAdvance(tx: Tx, roundId: string, reason: CloseReason, now: Date): Promise<NextStep | null> {
+export async function closeRoundAndAdvance(tx: Tx, roundId: string, reason: CloseReason, now: Date): Promise<CloseAdvanceResult | null> {
   const round = await lockOpenRound(tx, roundId);
   if (!round) return null;
   const decision = await tx.query.decisions.findFirst({ where: eq(schema.decisions.id, round.decisionId) });
@@ -128,7 +131,7 @@ export async function closeRoundAndAdvance(tx: Tx, roundId: string, reason: Clos
         kind: "no_quorum",
         message: `${decision.title}: time ran out with only ${distinct} of ${eligible} voting, so nothing was decided. The organizer can give it more time or call it.`,
       });
-      return { kind: "stalled", reason: "Not enough people voted." };
+      return { step: { kind: "stalled", reason: "Not enough people voted." } };
     }
   }
 
@@ -158,9 +161,10 @@ export async function closeRoundAndAdvance(tx: Tx, roundId: string, reason: Clos
   const log = (kind: string, message: string) =>
     tx.insert(schema.activity).values({ id: newId(), eventId: decision.eventId, decisionId: decision.id, kind, message });
 
+  let openedRound: Round | undefined;
   switch (step.kind) {
     case "round": {
-      await openRound(tx, decision, step.round, round.number + 1, now);
+      openedRound = await openRound(tx, decision, step.round, round.number + 1, now);
       const seq = roundSequence(decision.plan);
       const label = step.round === "final" ? "the final" : step.round === "shortlist" ? "the shortlist" : "ideas";
       const skipped = round.kind === "ideas" && step.round === "final" && seq.includes("shortlist") ? " Few enough ideas, so the shortlist was skipped." : "";
@@ -191,7 +195,7 @@ export async function closeRoundAndAdvance(tx: Tx, roundId: string, reason: Clos
       break;
     }
   }
-  return step;
+  return { step, openedRound };
 }
 
 /**
@@ -248,30 +252,64 @@ export async function settleDueRounds(familyId: string, now = new Date()): Promi
     .innerJoin(schema.events, eq(schema.events.id, schema.decisions.eventId))
     .where(and(eq(schema.events.familyId, familyId), eq(schema.rounds.status, "open"), eq(schema.decisions.status, "open")));
   let closed = 0;
+  const openedForReminder: Round[] = [];
   for (const { round } of open) {
     const due = isPastDeadline(round.closesAt, now);
-    await db.transaction(async (tx) => {
-      const fresh = await lockOpenRound(tx, round.id);
-      if (!fresh) return;
-      if (due) {
-        if (await closeRoundAndAdvance(tx, fresh.id, "deadline", now)) closed++;
-        return;
-      }
-      if (await maybeCloseEarly(tx, fresh, familyId, now)) closed++;
-    });
+    try {
+      let openedRound: Round | undefined;
+      let closedThisRound = false;
+      await db.transaction(async (tx) => {
+        const fresh = await lockOpenRound(tx, round.id);
+        if (!fresh) return;
+        if (due) {
+          const result = await closeRoundAndAdvance(tx, fresh.id, "deadline", now);
+          if (result) {
+            closedThisRound = true;
+            openedRound = result.openedRound;
+          }
+          return;
+        }
+        const early = await maybeCloseEarly(tx, fresh, familyId, now);
+        if (early.result) {
+          closedThisRound = true;
+          openedRound = early.openedRound;
+        }
+      });
+      // Count only after the transaction commits — a failed commit must not inflate `closed`.
+      if (closedThisRound) closed++;
+      if (openedRound) openedForReminder.push(openedRound);
+    } catch (err) {
+      console.error("[settle] round settle failed", err);
+    }
+  }
+  // Remind only after every due close has been attempted — never block later
+  // settlements on Resend I/O. Dynamic import avoids a reminders→queries→lifecycle cycle.
+  if (openedForReminder.length > 0) {
+    const { maybeRemindOnRoundCreate } = await import("./reminders");
+    const remindAt = new Date();
+    for (const opened of openedForReminder) {
+      await maybeRemindOnRoundCreate(opened, remindAt);
+    }
   }
   return closed;
 }
 
 /** With the round locked: close it early when every eligible seat has voted. */
-export async function maybeCloseEarly(tx: Tx, round: Round, familyId: string, now: Date): Promise<boolean> {
+export async function maybeCloseEarly(
+  tx: Tx,
+  round: Round,
+  familyId: string,
+  now: Date,
+): Promise<{ result: boolean; openedRound?: Round }> {
   const decision = await tx.query.decisions.findFirst({ where: eq(schema.decisions.id, round.decisionId), columns: { eligibilityScope: true } });
   const votes = await tx.select({ memberId: schema.votes.memberId }).from(schema.votes).where(eq(schema.votes.roundId, round.id));
   const eligibleIds = await eligibleSeatIds(tx, familyId, decision?.eligibilityScope ?? "all");
   const distinct = [...seatsVoted(votes)].filter((id) => eligibleIds.has(id)).length;
   if (shouldAutoClose(round.kind, distinct, eligibleIds.size)) {
-    return (await closeRoundAndAdvance(tx, round.id, "everyone_voted", now)) !== null;
+    const advanced = await closeRoundAndAdvance(tx, round.id, "everyone_voted", now);
+    if (!advanced) return { result: false };
+    return { result: true, openedRound: advanced.openedRound };
   }
-  return false;
+  return { result: false };
 }
 
