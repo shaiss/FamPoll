@@ -482,10 +482,16 @@ export async function setDecisionReminder(formData: FormData) {
   const db = getDb();
   await db.update(schema.decisions).set({ remindOrganizer: remind }).where(eq(schema.decisions.id, decision.id));
   if (remind) {
-    const open = await db.query.rounds.findFirst({
-      where: and(eq(schema.rounds.decisionId, decision.id), eq(schema.rounds.status, "open")),
-    });
-    if (open) await maybeRemindOnRoundCreate(open, new Date());
+    // Lookup + send are best-effort; a failure must not skip revalidate/redirect
+    // after the flag is already committed.
+    try {
+      const open = await db.query.rounds.findFirst({
+        where: and(eq(schema.rounds.decisionId, decision.id), eq(schema.rounds.status, "open")),
+      });
+      if (open) await maybeRemindOnRoundCreate(open, new Date());
+    } catch (err) {
+      console.error("[reminders] opt-in creation-time send failed", err);
+    }
   }
   revalidateDecision(decision.id, decision.eventId);
   redirect(`/app/decisions/${decisionId}`);

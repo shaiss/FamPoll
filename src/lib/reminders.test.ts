@@ -157,4 +157,35 @@ describe("deliverReminders idempotency", () => {
     const second = await deliverReminders([target], now, retryIO);
     assert.equal(second.sent, 1);
   });
+
+  it("keeps the claim when one organizer mail succeeds even if another rejects", async () => {
+    const now = new Date("2026-11-30T15:00:00.000Z");
+    const target = sampleTarget({
+      organizers: [
+        { email: "a@example.com", name: "A" },
+        { email: "b@example.com", name: "B" },
+      ],
+    });
+    const claimed = new Set<string>();
+    let calls = 0;
+    const io: ReminderIO = {
+      appUrl: "https://example.test",
+      claim: async (roundId) => {
+        if (claimed.has(roundId)) return false;
+        claimed.add(roundId);
+        return true;
+      },
+      release: async (roundId) => {
+        claimed.delete(roundId);
+      },
+      mail: async () => {
+        calls++;
+        if (calls === 1) return true;
+        throw new Error("smtp down");
+      },
+    };
+    const result = await deliverReminders([target], now, io);
+    assert.equal(result.sent, 1);
+    assert.equal(claimed.has(target.roundId), true);
+  });
 });

@@ -252,31 +252,40 @@ export async function settleDueRounds(familyId: string, now = new Date()): Promi
     .innerJoin(schema.events, eq(schema.events.id, schema.decisions.eventId))
     .where(and(eq(schema.events.familyId, familyId), eq(schema.rounds.status, "open"), eq(schema.decisions.status, "open")));
   let closed = 0;
+  const openedForReminder: Round[] = [];
   for (const { round } of open) {
     const due = isPastDeadline(round.closesAt, now);
-    let openedRound: Round | undefined;
-    await db.transaction(async (tx) => {
-      const fresh = await lockOpenRound(tx, round.id);
-      if (!fresh) return;
-      if (due) {
-        const result = await closeRoundAndAdvance(tx, fresh.id, "deadline", now);
-        if (result) {
-          closed++;
-          openedRound = result.openedRound;
+    try {
+      let openedRound: Round | undefined;
+      await db.transaction(async (tx) => {
+        const fresh = await lockOpenRound(tx, round.id);
+        if (!fresh) return;
+        if (due) {
+          const result = await closeRoundAndAdvance(tx, fresh.id, "deadline", now);
+          if (result) {
+            closed++;
+            openedRound = result.openedRound;
+          }
+          return;
         }
-        return;
-      }
-      const early = await maybeCloseEarly(tx, fresh, familyId, now);
-      if (early.result) {
-        closed++;
-        openedRound = early.openedRound;
-      }
-    });
-    // After this settle transaction commits: short-lived next rounds need a reminder now.
-    // Dynamic import keeps lifecycle free of a reminders→queries→lifecycle cycle.
-    if (openedRound) {
-      const { maybeRemindOnRoundCreate } = await import("./reminders");
-      await maybeRemindOnRoundCreate(openedRound, new Date());
+        const early = await maybeCloseEarly(tx, fresh, familyId, now);
+        if (early.result) {
+          closed++;
+          openedRound = early.openedRound;
+        }
+      });
+      if (openedRound) openedForReminder.push(openedRound);
+    } catch (err) {
+      console.error("[settle] round settle failed", err);
+    }
+  }
+  // Remind only after every due close has been attempted — never block later
+  // settlements on Resend I/O. Dynamic import avoids a reminders→queries→lifecycle cycle.
+  if (openedForReminder.length > 0) {
+    const { maybeRemindOnRoundCreate } = await import("./reminders");
+    const remindAt = new Date();
+    for (const opened of openedForReminder) {
+      await maybeRemindOnRoundCreate(opened, remindAt);
     }
   }
   return closed;

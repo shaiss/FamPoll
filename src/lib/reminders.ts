@@ -115,13 +115,10 @@ export async function deliverReminders(
       closesAt: target.closesAt,
       locale: DEFAULT_LOCALE,
     });
-    let ok = false;
-    try {
-      const results = await Promise.all(target.organizers.map((o) => io.mail(o.email, subject, body)));
-      ok = results.some(Boolean);
-    } catch {
-      ok = false;
-    }
+    // Per-recipient: one reject must not discard a successful send (or we'd
+    // release the claim and later double-email the organizer who already got it).
+    const settled = await Promise.allSettled(target.organizers.map((o) => io.mail(o.email, subject, body)));
+    const ok = settled.some((r) => r.status === "fulfilled" && r.value === true);
     if (ok) {
       sent++;
       claimed++;
