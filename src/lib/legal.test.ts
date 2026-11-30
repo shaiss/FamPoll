@@ -8,6 +8,6 @@ describe("legal constants", () => {
   });
 
   it("pins the policy last-updated date for this release", () => {
-    assert.equal(LEGAL_LAST_UPDATED, "2026-11-28");
+    assert.equal(LEGAL_LAST_UPDATED, "2026-11-30");
   });
 });

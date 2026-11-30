@@ -5,4 +5,4 @@
 export const LEGAL_CONTACT_EMAIL = "privacy@quorum.family";
 
 /** Shown on the Privacy Policy as the last-review date. */
-export const LEGAL_LAST_UPDATED = "2026-11-28";
+export const LEGAL_LAST_UPDATED = "2026-11-30";

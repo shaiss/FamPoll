@@ -129,9 +129,9 @@ export default function PrivacyPage() {
       <p className={p}>
         We use this data to run family voting: authenticate people, show who is in a group, record
         ballots and results, email organizers about open rounds when they ask for reminders, optionally
-        share recent decision titles and share URLs with a family dashboard when that integration is
-        configured, process optional payments through Stripe, and — when Messenger is enabled —
-        deliver a ballot link in chat. We do not sell personal data.
+        share recent event titles, decision titles, and share URLs with a family dashboard when that
+        integration is configured, process optional payments through Stripe, and — when Messenger is
+        enabled — deliver a ballot link in chat. We do not sell personal data.
       </p>
 
       <h2 className={h2}>Processors</h2>
@@ -164,8 +164,8 @@ export default function PrivacyPage() {
         </li>
       </ul>
       <p className={p}>
-        When the family dashboard integration is configured, recent decision titles and event share
-        links are shared with it.
+        When the family dashboard integration is configured, recent event titles, decision titles, and
+        event share links are shared with it.
       </p>
 
       <h2 className={h2}>Retention and security</h2>
@@ -174,9 +174,11 @@ export default function PrivacyPage() {
         coherent voting history. Leaving a group or having an organizer remove your seat deletes the
         seat and any ballots still in open rounds; ballots in closed rounds stay (with the seat link
         cleared) so settled counts do not change — unless you are the only signed-in member of the
-        group, in which case leaving deletes the whole group and its history. We protect access with
-        Clerk sessions and the cookies above, limit organizer-only actions in the app, and keep secrets
-        out of the client. We do not claim specific certifications on this page.
+        group, in which case leaving deletes the whole group and its history. If a group is deleted,
+        sanitized feedback already submitted from that group is kept (without linking it back to the
+        group). We protect access with Clerk sessions and the cookies above, limit organizer-only
+        actions in the app, and keep secrets out of the client. We do not claim specific certifications
+        on this page.
       </p>
 
       <h2 id="data-deletion" className={h2}>
@@ -189,8 +191,9 @@ export default function PrivacyPage() {
           seat and removes that seat&apos;s ballots in rounds that are still open. Ballots already in
           closed rounds stay on file without naming the seat, so past results do not shift — unless you
           are the only signed-in member of the group, in which case leaving deletes the whole group,
-          including its closed-round ballots. Leaving or removing a seat does not by itself delete your
-          signed-in account.
+          including its closed-round ballots. Names already in the activity log (shown on the public
+          share page) and any events or options you created stay unless you email us to have them
+          removed. Leaving or removing a seat does not by itself delete your signed-in account.
         </li>
         <li>
           <strong className="font-semibold text-ink">By email (manual).</strong> Email{" "}
