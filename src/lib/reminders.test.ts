@@ -42,12 +42,21 @@ describe("closesBeforeNextDailyTick / shouldRemindOnCreate", () => {
     assert.equal(shouldRemindOnCreate({ closesAt, kind: "final" }, now), false);
   });
 
-  it("treats a round created exactly at the tick as needing a reminder only if it closes before tomorrow's tick", () => {
+  it("needs a creation reminder when close is exactly the next 08:00 UTC (sweep would miss equality)", () => {
+    const now = new Date("2026-11-30T15:00:00.000Z");
+    const closesAt = new Date("2026-12-01T08:00:00.000Z");
+    assert.equal(closesBeforeNextDailyTick(closesAt, now), true);
+    assert.equal(shouldRemindOnCreate({ closesAt, kind: "final" }, now), true);
+  });
+
+  it("treats a round created exactly at the tick as needing a reminder if it closes at or before tomorrow's tick", () => {
     const now = new Date("2026-11-30T08:00:00.000Z");
     assert.equal(nextDailyTickUtc(now, DAILY_TICK_HOUR_UTC).toISOString(), "2026-12-01T08:00:00.000Z");
     const beforeTomorrow = new Date("2026-12-01T07:00:00.000Z");
+    const exactlyTomorrow = new Date("2026-12-01T08:00:00.000Z");
     const afterTomorrow = new Date("2026-12-01T09:00:00.000Z");
     assert.equal(shouldRemindOnCreate({ closesAt: beforeTomorrow, kind: "shortlist" }, now), true);
+    assert.equal(shouldRemindOnCreate({ closesAt: exactlyTomorrow, kind: "shortlist" }, now), true);
     assert.equal(shouldRemindOnCreate({ closesAt: afterTomorrow, kind: "shortlist" }, now), false);
   });
 

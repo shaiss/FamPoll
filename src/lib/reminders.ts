@@ -21,10 +21,12 @@ export function nextDailyTickUtc(now: Date, hourUtc = DAILY_TICK_HOUR_UTC): Date
 
 /**
  * True when a newly opened round would miss the daily tick: it is still open
- * (closes after now) but finishes strictly before the next 08:00 UTC run.
+ * (closes after now) but finishes at or before the next 08:00 UTC run. Exact
+ * tick equality is included because the sweep selects `closesAt > now`, so a
+ * close at the tick instant would otherwise never be claimed.
  */
 export function closesBeforeNextDailyTick(closesAt: Date, now: Date, hourUtc = DAILY_TICK_HOUR_UTC): boolean {
-  return closesAt.getTime() > now.getTime() && closesAt.getTime() < nextDailyTickUtc(now, hourUtc).getTime();
+  return closesAt.getTime() > now.getTime() && closesAt.getTime() <= nextDailyTickUtc(now, hourUtc).getTime();
 }
 
 /** Whether creation-time reminder delivery should run for this round shape. */

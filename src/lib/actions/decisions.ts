@@ -471,13 +471,23 @@ export async function extendRound(formData: FormData) {
 /**
  * Organizer only: opt this decision's open rounds into (or out of) email
  * reminders. It only ever emails the organizer, and only when a mail provider
- * is configured; without one the toggle is stored but nothing is sent.
+ * is configured; without one the toggle is stored but nothing is sent. Turning
+ * reminders on also runs the creation-time path for an already-open short
+ * round (new decisions default the flag off, so create alone would miss them).
  */
 export async function setDecisionReminder(formData: FormData) {
   const decisionId = z.string().parse(formData.get("decisionId"));
   const { decision } = await requireOrganizer(decisionId);
   const remind = formData.get("remind") === "1";
-  await getDb().update(schema.decisions).set({ remindOrganizer: remind }).where(eq(schema.decisions.id, decision.id));
+  const db = getDb();
+  const now = new Date();
+  await db.update(schema.decisions).set({ remindOrganizer: remind }).where(eq(schema.decisions.id, decision.id));
+  if (remind) {
+    const open = await db.query.rounds.findFirst({
+      where: and(eq(schema.rounds.decisionId, decision.id), eq(schema.rounds.status, "open")),
+    });
+    if (open) await maybeRemindOnRoundCreate(open, now);
+  }
   revalidateDecision(decision.id, decision.eventId);
   redirect(`/app/decisions/${decisionId}`);
 }
