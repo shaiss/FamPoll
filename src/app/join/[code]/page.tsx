@@ -4,6 +4,7 @@ import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { AvatarStack, Button, Card, LinkButton, Screen } from "@/components/ui";
 import { InAppBrowserNotice } from "@/components/in-app-browser-notice";
+import { NoPasswordsNote } from "@/components/no-passwords-note";
 import { Wordmark } from "@/components/wordmark";
 import { SubmitButton } from "@/components/submit-button";
 import { joinFamily } from "@/lib/actions/family";
@@ -79,7 +80,7 @@ export default async function JoinPage({ params, searchParams }: { params: Promi
               <Button variant="secondary">{t.pubImNewHere}</Button>
             </SignUpButton>
           </div>
-          <p className="text-xs text-ink-3">{t.pubNoPasswords}</p>
+          <NoPasswordsNote text={t.pubNoPasswords} linkLabel={t.privacyLink} />
         </Card>
       </Screen>
     );

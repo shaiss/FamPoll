@@ -19,6 +19,8 @@ export type Messages = {
   inAppHintAndroid: string;
   continueCta: string;
   noPasswords: string;
+  /** Link label for the `{privacy}` token in noPasswords / pubNoPasswords. */
+  privacyLink: string;
   finishSetup: string;
   setupHint: string;
   authinAppBrowserNotice: string;
@@ -722,7 +724,8 @@ const en: Messages = {
   inAppHintIos: "1. Tap ··· at the top right\n2. Tap Open in Safari\n3. Sign in there, then return to this link",
   inAppHintAndroid: "1. Tap ⋮ at the top right\n2. Tap Open in Chrome (or Open in browser)\n3. Sign in there, then return to this link",
   continueCta: "Continue with Google, Apple or Facebook",
-  noPasswords: "No passwords. We only keep your name and photo so the family knows who voted.",
+  noPasswords: "No passwords. We keep only what it takes to run your family's votes. See {privacy}.",
+  privacyLink: "Privacy",
   finishSetup: "Finish setup",
   setupHint: "Sign-in turns on once Clerk is connected.",
   authinAppBrowserNotice: "Sign-in won’t work inside Messenger. Open this link in Safari or Chrome, then come back.",
@@ -1017,7 +1020,7 @@ const en: Messages = {
   pubInAppBrowserHint: "Sign-in won’t work inside Messenger. Open this link in Safari or Chrome, then come back.",
   pubContinueSocial: "Continue with Google, Apple or Facebook",
   pubImNewHere: "I’m new here",
-  pubNoPasswords: "No passwords. We only keep your name and photo so the family knows who voted.",
+  pubNoPasswords: "No passwords. We keep only what it takes to run your family's votes. See {privacy}.",
   pubJoiningPending: "Joining…",
   pubJoinAsName: "Join as {name}",
   pubMetaSummaryTitle: "Summary",
@@ -1419,7 +1422,8 @@ const es: Messages = {
   inAppHintIos: "1. Toca ··· arriba a la derecha\n2. Toca Abrir en Safari\n3. Inicia sesión allí y vuelve a este enlace",
   inAppHintAndroid: "1. Toca ⋮ arriba a la derecha\n2. Toca Abrir en Chrome (o Abrir en el navegador)\n3. Inicia sesión allí y vuelve a este enlace",
   continueCta: "Continuar con Google, Apple o Facebook",
-  noPasswords: "Sin contraseñas. Solo guardamos tu nombre y foto para que la familia sepa quién votó.",
+  noPasswords: "Sin contraseñas. Solo guardamos lo necesario para las votaciones de tu familia. Ver {privacy}.",
+  privacyLink: "Privacidad",
   finishSetup: "Terminar la configuración",
   setupHint: "El inicio de sesión se activa cuando Clerk esté conectado.",
   authinAppBrowserNotice: "El inicio de sesión no funciona dentro de Messenger. Abre este enlace en Safari o Chrome y vuelve.",
@@ -1714,7 +1718,7 @@ const es: Messages = {
   pubInAppBrowserHint: "El inicio de sesión no funciona dentro de Messenger. Abre este enlace en Safari o Chrome y vuelve.",
   pubContinueSocial: "Continuar con Google, Apple o Facebook",
   pubImNewHere: "Soy nuevo aquí",
-  pubNoPasswords: "Sin contraseñas. Solo guardamos tu nombre y foto para que la familia sepa quién votó.",
+  pubNoPasswords: "Sin contraseñas. Solo guardamos lo necesario para las votaciones de tu familia. Ver {privacy}.",
   pubJoiningPending: "Uniéndote…",
   pubJoinAsName: "Unirte como {name}",
   pubMetaSummaryTitle: "Resumen",
@@ -2116,7 +2120,8 @@ const ptBR: Messages = {
   inAppHintIos: "1. Toque em ··· no canto superior direito\n2. Toque em Abrir no Safari\n3. Entre por lá e volte para este link",
   inAppHintAndroid: "1. Toque em ⋮ no canto superior direito\n2. Toque em Abrir no Chrome (ou Abrir no navegador)\n3. Entre por lá e volte para este link",
   continueCta: "Continuar com Google, Apple ou Facebook",
-  noPasswords: "Sem senhas. Guardamos apenas seu nome e foto para a família saber quem votou.",
+  noPasswords: "Sem senhas. Guardamos apenas o necessário para as votações da sua família. Veja {privacy}.",
+  privacyLink: "Privacidade",
   finishSetup: "Concluir a configuração",
   setupHint: "O login é ativado assim que o Clerk estiver conectado.",
   authinAppBrowserNotice: "O login não funciona dentro do Messenger. Abra este link no Safari ou Chrome e volte.",
@@ -2411,7 +2416,7 @@ const ptBR: Messages = {
   pubInAppBrowserHint: "O login não funciona dentro do Messenger. Abra este link no Safari ou Chrome e volte.",
   pubContinueSocial: "Continuar com Google, Apple ou Facebook",
   pubImNewHere: "Sou novo por aqui",
-  pubNoPasswords: "Sem senhas. Guardamos apenas seu nome e foto para a família saber quem votou.",
+  pubNoPasswords: "Sem senhas. Guardamos apenas o necessário para as votações da sua família. Veja {privacy}.",
   pubJoiningPending: "Entrando…",
   pubJoinAsName: "Entrar como {name}",
   pubMetaSummaryTitle: "Resumo",
