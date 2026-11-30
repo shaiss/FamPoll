@@ -149,19 +149,25 @@ export async function runReminderSweep(now = new Date(), io: ReminderIO = defaul
 
 /**
  * After a round is created (and the opening transaction has committed): if it
- * closes before the next daily tick, send the same organizer reminder now.
+ * closes at or before the next daily tick, send the same organizer reminder now.
  * No-ops when mail is unset, the round is not due for a creation reminder, or
  * the decision did not opt in / has nobody left to vote. Uses the same claim as
- * the sweep so a later tick cannot double-send.
+ * the sweep so a later tick cannot double-send. Errors are swallowed so a mail
+ * or DB blip never undoes the already-committed round open / redirect.
  */
 export async function maybeRemindOnRoundCreate(
   round: { id: string; closesAt: Date; kind: string; status?: string },
   now = new Date(),
   io: ReminderIO = defaultIO(),
 ): Promise<{ claimed: number; sent: number }> {
-  if (!hasMailer) return { claimed: 0, sent: 0 };
-  if (!shouldRemindOnCreate(round, now)) return { claimed: 0, sent: 0 };
-  const target = await reminderTargetByRoundId(round.id, now);
-  if (!target) return { claimed: 0, sent: 0 };
-  return deliverReminders([target], now, io);
+  try {
+    if (!hasMailer) return { claimed: 0, sent: 0 };
+    if (!shouldRemindOnCreate(round, now)) return { claimed: 0, sent: 0 };
+    const target = await reminderTargetByRoundId(round.id, now);
+    if (!target) return { claimed: 0, sent: 0 };
+    return await deliverReminders([target], now, io);
+  } catch (err) {
+    console.error("[reminders] creation-time send failed", err);
+    return { claimed: 0, sent: 0 };
+  }
 }

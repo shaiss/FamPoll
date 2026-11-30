@@ -186,7 +186,7 @@ export async function createDecision(formData: FormData) {
       actorMemberId: anonymous ? null : member.id,
     });
   });
-  if (openedRound) await maybeRemindOnRoundCreate(openedRound, openedAt);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidatePath(`/app/events/${event.id}`);
   redirect(`/app/decisions/${decisionId}`);
 }
@@ -256,7 +256,7 @@ export async function duplicateDecision(formData: FormData) {
       actorMemberId: decision.anonymous ? null : member.id,
     });
   });
-  if (openedRound) await maybeRemindOnRoundCreate(openedRound, openedAt);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidatePath(`/app/events/${decision.eventId}`);
   redirect(`/app/decisions/${newDecisionId}`);
 }
@@ -401,7 +401,7 @@ export async function castVote(formData: FormData) {
     openedRound = early.openedRound;
   });
   if (problem) fail(back, problem);
-  if (openedRound) await maybeRemindOnRoundCreate(openedRound, now);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidateDecision(decision.id, decision.eventId);
   redirect(back);
 }
@@ -440,7 +440,7 @@ export async function closeRoundNow(formData: FormData) {
     openedRound = result?.openedRound;
   });
   if (!closed) fail(back, t.errDecNoRoundOpen);
-  if (openedRound) await maybeRemindOnRoundCreate(openedRound, now);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidateDecision(decision.id, decision.eventId);
   redirect(back);
 }
@@ -480,13 +480,12 @@ export async function setDecisionReminder(formData: FormData) {
   const { decision } = await requireOrganizer(decisionId);
   const remind = formData.get("remind") === "1";
   const db = getDb();
-  const now = new Date();
   await db.update(schema.decisions).set({ remindOrganizer: remind }).where(eq(schema.decisions.id, decision.id));
   if (remind) {
     const open = await db.query.rounds.findFirst({
       where: and(eq(schema.rounds.decisionId, decision.id), eq(schema.rounds.status, "open")),
     });
-    if (open) await maybeRemindOnRoundCreate(open, now);
+    if (open) await maybeRemindOnRoundCreate(open, new Date());
   }
   revalidateDecision(decision.id, decision.eventId);
   redirect(`/app/decisions/${decisionId}`);
@@ -605,7 +604,7 @@ export async function tiebreak(formData: FormData) {
     });
   });
   if (problem) fail(back, problem);
-  if (openedRound) await maybeRemindOnRoundCreate(openedRound, now);
+  if (openedRound) await maybeRemindOnRoundCreate(openedRound, new Date());
   revalidateDecision(decision.id, decision.eventId);
   redirect(back);
 }

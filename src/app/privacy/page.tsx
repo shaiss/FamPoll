@@ -3,7 +3,7 @@ import Link from "next/link";
 import { LegalFooter } from "@/components/legal-footer";
 import { Wordmark } from "@/components/wordmark";
 import { brand } from "@/lib/brand";
-import { LEGAL_CONTACT_EMAIL, LEGAL_LAST_UPDATED } from "@/lib/legal";
+import { LEGAL_CONTACT_EMAIL, LEGAL_PRIVACY_UPDATED } from "@/lib/legal";
 
 export const dynamic = "force-static";
 
@@ -191,8 +191,8 @@ export default function PrivacyPage() {
           seat and removes that seat&apos;s ballots in rounds that are still open. Ballots already in
           closed rounds stay on file without naming the seat, so past results do not shift — unless you
           are the only signed-in member of the group, in which case leaving deletes the whole group,
-          including its closed-round ballots. Names already in the activity log (shown on the public
-          share page) and any events or options you created stay unless you email us to have them
+          including its closed-round ballots.           While the group remains, names already in the activity log (shown on the public share
+          page) and any events or options you created stay unless you email us to have them
           removed. Leaving or removing a seat does not by itself delete your signed-in account.
         </li>
         <li>
@@ -222,7 +222,7 @@ export default function PrivacyPage() {
         .
       </p>
 
-      <p className="mt-8 text-xs text-ink-3">Last updated: {LEGAL_LAST_UPDATED}</p>
+      <p className="mt-8 text-xs text-ink-3">Last updated: {LEGAL_PRIVACY_UPDATED}</p>
 
       <div className="mt-8 flex flex-col gap-3 border-t border-line pt-6">
         <Link href="/" className="text-sm font-semibold text-ink-2 underline-offset-2 hover:underline">
